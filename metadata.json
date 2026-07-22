@@ -1,0 +1,6 @@
+{
+  "name": "Ankita Swami Tarot Deck",
+  "description": "An interactive 78-card deck showcase, virtual shuffling & reading room, card meanings database, and store for the Ankita Swami Tarot Deck.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
