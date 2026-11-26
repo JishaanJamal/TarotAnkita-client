@@ -1,18 +1,28 @@
 import React, { useState } from 'react';
-import { Compass, RefreshCw, Sparkles, Send, Sun, Moon, CheckCircle, Copy, Share2, AlertCircle, Info } from 'lucide-react';
+import { Compass, RefreshCw, Sparkles, Copy, AlertCircle, Info } from 'lucide-react';
 import { SPREADS, TAROT_CARDS } from '../data/tarotCards';
-import { SpreadConfig, SpreadType, DrawnCard, ReadingResponse, User } from '../types';
+import { SpreadConfig, DrawnCard, ReadingResponse, User, ReadingHistoryEntry } from '../types';
+import { TarotCardArtwork } from './TarotCardArtwork';
 
 interface ReadingRoomProps {
   cardBackImage: string;
   user: User | null;
   onRequireLogin: (reason: string) => void;
+  onSaveReading?: (entry: ReadingHistoryEntry) => void;
+  onUpdateReading?: (readingId: string, readingResponse: ReadingResponse) => void;
 }
 
-export const ReadingRoom: React.FC<ReadingRoomProps> = ({ cardBackImage, user, onRequireLogin }) => {
+export const ReadingRoom: React.FC<ReadingRoomProps> = ({
+  cardBackImage,
+  user,
+  onRequireLogin,
+  onSaveReading,
+  onUpdateReading,
+}) => {
   const [selectedSpread, setSelectedSpread] = useState<SpreadConfig>(SPREADS[1]); // Default to 3-Card
   const [question, setQuestion] = useState<string>('');
   const [drawnCards, setDrawnCards] = useState<DrawnCard[]>([]);
+  const [currentReadingId, setCurrentReadingId] = useState<string | null>(null);
   const [isShuffling, setIsShuffling] = useState<boolean>(false);
   const [isLoadingReading, setIsLoadingReading] = useState<boolean>(false);
   const [readingResponse, setReadingResponse] = useState<ReadingResponse | null>(null);
@@ -45,6 +55,28 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({ cardBackImage, user, o
 
       setDrawnCards(drawn);
       setIsShuffling(false);
+
+      const newReadingId = `rd_${Date.now()}`;
+      setCurrentReadingId(newReadingId);
+      if (onSaveReading) {
+        onSaveReading({
+          id: newReadingId,
+          timestamp: new Date().toISOString(),
+          spreadType: selectedSpread.id,
+          spreadName: selectedSpread.name,
+          question: question.trim() || undefined,
+          drawnCards: drawn.map((d) => ({
+            cardId: d.card.id,
+            cardName: d.card.name,
+            isReversed: d.isReversed,
+            positionTitle: d.positionTitle,
+            image: d.card.image,
+            arcana: d.card.arcana,
+            suit: d.card.suit,
+            element: d.card.element,
+          })),
+        });
+      }
     }, 1200);
   };
 
@@ -79,6 +111,9 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({ cardBackImage, user, o
 
       const data: ReadingResponse = await res.json();
       setReadingResponse(data);
+      if (currentReadingId && onUpdateReading) {
+        onUpdateReading(currentReadingId, data);
+      }
     } catch (err: any) {
       console.error('Error fetching tarot reading:', err);
       setErrorMessage(
@@ -197,13 +232,15 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({ cardBackImage, user, o
                 </span>
 
                 <div className="relative w-full aspect-[3/5] rounded-xl overflow-hidden border-2 border-amber-400/80 shadow-2xl group">
-                  <img
+                  <TarotCardArtwork
                     src={drawn.card.image}
                     alt={drawn.card.name}
-                    className={`w-full h-full object-cover transition-transform duration-500 ${
-                      drawn.isReversed ? 'rotate-180' : ''
-                    }`}
-                    referrerPolicy="no-referrer"
+                    cardName={drawn.card.name}
+                    arcana={drawn.card.arcana}
+                    suit={drawn.card.suit}
+                    element={drawn.card.element}
+                    isReversed={drawn.isReversed}
+                    className="transition-transform duration-500"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-stone-950/80 via-transparent to-transparent" />
 

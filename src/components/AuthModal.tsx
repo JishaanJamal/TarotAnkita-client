@@ -8,6 +8,7 @@ interface AuthModalProps {
   user: UserType | null;
   onLogin: (userData: UserType) => void;
   onLogout: () => void;
+  onOpenProfile?: () => void;
   requiredActionReason?: string | null;
 }
 
@@ -17,6 +18,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   user,
   onLogin,
   onLogout,
+  onOpenProfile,
   requiredActionReason,
 }) => {
   const [name, setName] = useState('');
@@ -94,7 +96,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
 
-            <div className="pt-2">
+            <div className="pt-2 space-y-2.5">
+              {onOpenProfile && (
+                <button
+                  onClick={() => {
+                    onClose();
+                    onOpenProfile();
+                  }}
+                  className="w-full py-3 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-xs uppercase tracking-wider hover:brightness-110"
+                >
+                  View Profile & Reading History
+                </button>
+              )}
               <button
                 onClick={() => {
                   onLogout();

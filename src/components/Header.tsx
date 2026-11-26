@@ -75,20 +75,29 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </nav>
 
-        {/* Right Action: Customer Login & Cart */}
+        {/* Right Action: Customer Login / Profile & Cart */}
         <div className="flex items-center space-x-3">
-          {/* Login / User Status */}
+          {/* Login / User Profile Page */}
           <button
-            onClick={() => setIsAuthModalOpen(true)}
-            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-full text-xs font-mono transition-all border ${
-              user?.isLoggedIn
+            onClick={() => {
+              if (user?.isLoggedIn) {
+                setActiveTab('profile');
+              } else {
+                setIsAuthModalOpen(true);
+              }
+            }}
+            className={`flex items-center space-x-1.5 px-3.5 py-2 rounded-full text-xs font-mono transition-all border whitespace-nowrap shrink-0 ${
+              activeTab === 'profile'
+                ? 'bg-amber-500 border-amber-400 text-stone-950 font-semibold shadow-md shadow-amber-500/20'
+                : user?.isLoggedIn
                 ? 'bg-amber-500/10 border-amber-400 text-amber-300 hover:bg-amber-500/20'
                 : 'bg-stone-900 border-amber-500/30 text-stone-300 hover:text-amber-100 hover:bg-stone-800'
             }`}
+            aria-label={user?.isLoggedIn ? 'Open User Profile and Reading History' : 'Login'}
           >
             {user?.isLoggedIn ? (
               <>
-                <UserCheck className="w-3.5 h-3.5 text-amber-400" />
+                <UserCheck className={`w-3.5 h-3.5 ${activeTab === 'profile' ? 'text-stone-950' : 'text-amber-400'}`} />
                 <span className="hidden sm:inline font-medium">{user.name.split(' ')[0]}</span>
               </>
             ) : (
@@ -106,7 +115,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <ShoppingBag className="w-5 h-5 text-amber-300" />
             {totalCartCount > 0 && (
-              <span className="absolute -top-1 -right-1 bg-amber-500 text-stone-950 font-bold text-xs w-5 h-5 rounded-full flex items-center justify-center border-2 border-stone-950 shadow-sm animate-pulse">
+              <span className="absolute -top-1 -right-1 bg-amber-500 text-stone-950 font-bold text-xs w-5 h-5 rounded-full flex items-center justify-center border-2 border-stone-950 shadow-sm tabular-nums">
                 {totalCartCount}
               </span>
             )}

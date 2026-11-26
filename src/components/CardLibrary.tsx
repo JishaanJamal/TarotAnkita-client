@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { Search, Sparkles, Filter, X, RefreshCw, BookOpen, Sun, Moon, Globe, ExternalLink, Lock, AlertCircle } from 'lucide-react';
 import { TAROT_CARDS } from '../data/tarotCards';
 import { TarotCard, ArcanaType, SuitType, User, SearchCitation } from '../types';
+import { TarotCardArtwork } from './TarotCardArtwork';
 
 interface CardLibraryProps {
   cardBackImage: string;
@@ -156,11 +157,14 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({ cardBackImage, user, o
             className="group relative rounded-2xl bg-stone-900 border border-amber-500/20 hover:border-amber-400 overflow-hidden cursor-pointer transition-all duration-300 hover:-translate-y-1 shadow-lg hover:shadow-amber-500/10 flex flex-col justify-between"
           >
             <div className="aspect-[3/4] overflow-hidden relative">
-              <img
+              <TarotCardArtwork
                 src={card.image}
                 alt={card.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                referrerPolicy="no-referrer"
+                cardName={card.name}
+                arcana={card.arcana}
+                suit={card.suit}
+                element={card.element}
+                className="group-hover:scale-105 transition-transform duration-500"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-stone-950 via-transparent to-transparent opacity-80" />
 
@@ -217,12 +221,23 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({ cardBackImage, user, o
                   className="relative w-56 aspect-[3/5] rounded-2xl overflow-hidden border-2 border-amber-400/80 shadow-2xl cursor-pointer group transition-transform duration-500"
                   style={{ perspective: '1000px' }}
                 >
-                  <img
-                    src={isCardFlipped ? cardBackImage : activeCardModal.image}
-                    alt={activeCardModal.name}
-                    className="w-full h-full object-cover transition-opacity duration-300"
-                    referrerPolicy="no-referrer"
-                  />
+                  {isCardFlipped ? (
+                    <img
+                      src={cardBackImage}
+                      alt={activeCardModal.name}
+                      className="w-full h-full object-cover transition-opacity duration-300"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <TarotCardArtwork
+                      src={activeCardModal.image}
+                      alt={activeCardModal.name}
+                      cardName={activeCardModal.name}
+                      arcana={activeCardModal.arcana}
+                      suit={activeCardModal.suit}
+                      element={activeCardModal.element}
+                    />
+                  )}
                   <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent pointer-events-none" />
 
                   <div className="absolute bottom-3 left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-stone-950/90 border border-amber-500/40 text-[10px] font-mono text-amber-300 flex items-center space-x-1">

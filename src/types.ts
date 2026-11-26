@@ -121,3 +121,34 @@ export interface CardSearchResponse {
   symbolicMeaning: string;
   webSources?: SearchCitation[];
 }
+
+export interface DailyCardDraw {
+  date: string; // YYYY-MM-DD local date
+  cardId: string;
+  isReversed: boolean;
+  interpretation: string;
+  drawnAt: string; // ISO timestamp
+}
+
+export interface ReadingHistoryCard {
+  cardId: string;
+  cardName: string;
+  isReversed: boolean;
+  positionTitle: string;
+  image: string;
+  arcana?: ArcanaType;
+  suit?: SuitType;
+  element?: string;
+}
+
+export interface ReadingHistoryEntry {
+  id: string;
+  timestamp: string; // ISO timestamp
+  spreadType: SpreadType | 'daily';
+  spreadName: string;
+  question?: string;
+  drawnCards: ReadingHistoryCard[];
+  readingResponse?: ReadingResponse;
+  dailyInterpretation?: string;
+}
+
