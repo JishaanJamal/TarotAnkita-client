@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { RefreshCw, Compass, History, Sparkles, Sun, Moon, Share2, Lock, ShieldCheck } from 'lucide-react';
-import { DailyCardDraw, PrivilegedCardLore, StaffRoleType, TarotCard } from '../types';
+import { DailyCardDraw, PrivilegedCardLore, ReadingHistoryEntry, StaffRoleType, TarotCard } from '../types';
 import { formatReadableDate } from '../utils/tarotStorage';
+import { buildReadingPermalink } from '../utils/readingPermalink';
+import { publishSharedReading } from '../utils/firestoreService';
 import { TarotCardArtwork } from './TarotCardArtwork';
 import { TarotCardBack } from './TarotCardBack';
 import { ShareModal } from './ShareModal';
@@ -12,6 +14,7 @@ interface DailyCardWidgetProps {
   cardBackImage: string;
   selectedThemeId: string;
   staffRole: StaffRoleType | null;
+  verifiedUserId?: string;
   privilegedLore?: PrivilegedCardLore;
   onNavigateTab: (tab: string) => void;
 }
@@ -22,6 +25,7 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
   cardBackImage,
   selectedThemeId,
   staffRole,
+  verifiedUserId,
   privilegedLore,
   onNavigateTab,
 }) => {
@@ -35,6 +39,26 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
   const dailyShareText = `My Daily Card from the Ankita Swami Tarot Deck (${formattedDate}): ${card.name} (${
     dailyDraw.isReversed ? 'Reversed' : 'Upright'
   })\n\n${dailyDraw.interpretation}`;
+  const dailyEntry: ReadingHistoryEntry = {
+    id: `daily_${dailyDraw.date}`,
+    timestamp: dailyDraw.drawnAt,
+    spreadType: 'daily',
+    spreadName: 'Daily Card Guidance',
+    drawnCards: [
+      {
+        cardId: card.id,
+        cardName: card.name,
+        isReversed: dailyDraw.isReversed,
+        positionTitle: 'Card of the Day',
+        image: card.image,
+        arcana: card.arcana,
+        suit: card.suit,
+        element: card.element,
+      },
+    ],
+    dailyInterpretation: dailyDraw.interpretation,
+  };
+  const dailyShareUrl = buildReadingPermalink(dailyEntry, verifiedUserId);
   const arcanaLabel =
     card.arcana === 'major'
       ? 'Major Arcana'
@@ -187,7 +211,12 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
 
               <button
                 type="button"
-                onClick={() => setIsShareOpen(true)}
+                onClick={() => {
+                  if (verifiedUserId) {
+                    void publishSharedReading(verifiedUserId, dailyEntry).catch(() => {});
+                  }
+                  setIsShareOpen(true);
+                }}
                 className="px-5 py-2.5 rounded-full bg-stone-950 border border-amber-500/30 text-amber-200 hover:bg-stone-800 hover:text-amber-100 font-medium text-xs tracking-wider uppercase transition-all flex items-center gap-2 whitespace-nowrap shrink-0"
               >
                 <Share2 className="w-3.5 h-3.5 text-amber-400" />
@@ -207,6 +236,7 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
         onClose={() => setIsShareOpen(false)}
         title={`Daily Card · ${card.name}`}
         shareText={dailyShareText}
+        shareUrl={dailyShareUrl}
       />
     </section>
   );

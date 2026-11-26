@@ -171,6 +171,36 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSharedReading(data, shareId) {
+      return data.keys().hasAll([
+          'id', 'ownerUid', 'sourceReadingId', 'timestamp', 'spreadType',
+          'spreadName', 'drawnCards', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerUid', 'sourceReadingId', 'timestamp', 'spreadType',
+          'spreadName', 'mood', 'question', 'drawnCards', 'readingText',
+          'keyThemes', 'ankitaBlessing', 'dailyInterpretation', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == shareId &&
+        isValidId(data.ownerUid) &&
+        data.ownerUid == request.auth.uid &&
+        isValidId(data.sourceReadingId) &&
+        data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 40 &&
+        data.spreadType in ['single', 'three', 'elemental', 'chakra', 'daily'] &&
+        data.spreadName is string && data.spreadName.size() >= 1 && data.spreadName.size() <= 120 &&
+        (!('mood' in data) || (data.mood is string && data.mood.size() <= 60)) &&
+        (!('question' in data) || (data.question is string && data.question.size() <= 600)) &&
+        data.drawnCards is list && data.drawnCards.size() >= 1 && data.drawnCards.size() <= 10 &&
+        data.drawnCards[0] is map &&
+        (!('readingText' in data) || (data.readingText is string && data.readingText.size() <= 8000)) &&
+        (!('keyThemes' in data) || (data.keyThemes is list && data.keyThemes.size() <= 8 && (data.keyThemes.size() == 0 || data.keyThemes[0] is string))) &&
+        (!('ankitaBlessing' in data) || (data.ankitaBlessing is string && data.ankitaBlessing.size() <= 1000)) &&
+        (!('dailyInterpretation' in data) || (data.dailyInterpretation is string && data.dailyInterpretation.size() <= 2500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     // 1. User Profiles (Strict PII Isolation)
@@ -356,6 +386,36 @@ service cloud.firestore {
           'cardSignals', 'resemblanceGuidance', 'updatedByUid', 'updatedAt'
         ]);
       allow delete: if isValidId(patternId) && isStaffMember();
+    }
+
+    // 6. Shared Reading Permalinks (Public single-doc read by ID, zero PII, owner-only write)
+    match /shared_readings/{shareId} {
+      allow get: if isValidId(shareId);
+      allow list: if false;
+      allow create: if isValidId(shareId) &&
+        isVerifiedUser() &&
+        isValidSharedReading(incoming(), shareId) &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(shareId) &&
+        isVerifiedUser() &&
+        isValidSharedReading(incoming(), shareId) &&
+        existing().ownerUid == request.auth.uid &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        incoming().id == existing().id &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().sourceReadingId == existing().sourceReadingId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'timestamp', 'spreadType', 'spreadName', 'mood', 'question',
+          'drawnCards', 'readingText', 'keyThemes', 'ankitaBlessing',
+          'dailyInterpretation', 'updatedAt'
+        ]);
+      allow delete: if isValidId(shareId) &&
+        isVerifiedUser() &&
+        existing().ownerUid == request.auth.uid;
     }
   }
 }

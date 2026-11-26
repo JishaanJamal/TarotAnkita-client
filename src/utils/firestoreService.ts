@@ -519,3 +519,104 @@ export async function saveUserAppointment(uid: string, appt: Appointment): Promi
     handleFirestoreError(error, OperationType.CREATE, path);
   }
 }
+
+export function getDeterministicShareId(uid: string, readingId: string): string {
+  const safeUid = uid.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 16);
+  const safeReadingId = readingId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 96);
+  return `sr_${safeUid}_${safeReadingId}`.slice(0, 128);
+}
+
+function sanitizeDrawnCardsForFirestore(entry: ReadingHistoryEntry) {
+  return entry.drawnCards.slice(0, 10).map((c) => {
+    const obj: Record<string, unknown> = {
+      cardId: String(c.cardId || '').slice(0, 128),
+      cardName: String(c.cardName || '').slice(0, 120),
+      isReversed: Boolean(c.isReversed),
+      positionTitle: String(c.positionTitle || '').slice(0, 120),
+      image: String(c.image || '').slice(0, 500),
+    };
+    if (c.arcana) obj.arcana = c.arcana;
+    if (c.suit) obj.suit = c.suit;
+    if (c.element) obj.element = String(c.element).slice(0, 60);
+    return obj;
+  });
+}
+
+export async function publishSharedReading(
+  uid: string,
+  entry: ReadingHistoryEntry
+): Promise<string> {
+  const shareId = getDeterministicShareId(uid, entry.id);
+  const safeReadingId = entry.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `shared_readings/${shareId}`;
+  const shareRef = doc(db, 'shared_readings', shareId);
+
+  try {
+    const existingSnap = await getDoc(shareRef);
+    const mutableFields: Record<string, unknown> = {
+      timestamp: entry.timestamp.slice(0, 40),
+      spreadType: entry.spreadType,
+      spreadName: entry.spreadName.slice(0, 120),
+      drawnCards: sanitizeDrawnCardsForFirestore(entry),
+      updatedAt: serverTimestamp(),
+    };
+    if (entry.mood) mutableFields.mood = entry.mood.slice(0, 60);
+    if (entry.question) mutableFields.question = entry.question.slice(0, 600);
+    if (entry.dailyInterpretation) {
+      mutableFields.dailyInterpretation = entry.dailyInterpretation.slice(0, 2500);
+    }
+    if (entry.readingResponse) {
+      mutableFields.readingText = entry.readingResponse.reading.slice(0, 8000);
+      mutableFields.keyThemes = entry.readingResponse.keyThemes.slice(0, 8);
+      mutableFields.ankitaBlessing = entry.readingResponse.ankitaBlessing.slice(0, 1000);
+    }
+
+    if (existingSnap.exists()) {
+      await updateDoc(shareRef, mutableFields);
+    } else {
+      await setDoc(shareRef, {
+        id: shareId,
+        ownerUid: uid,
+        sourceReadingId: safeReadingId,
+        ...mutableFields,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return shareId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadSharedReading(shareId: string): Promise<ReadingHistoryEntry | null> {
+  if (!/^[a-zA-Z0-9_\-]{1,128}$/.test(shareId)) {
+    return null;
+  }
+  const path = `shared_readings/${shareId}`;
+  try {
+    const snap = await getDoc(doc(db, 'shared_readings', shareId));
+    if (!snap.exists()) return null;
+    const d = snap.data();
+    const readingResponse: ReadingResponse | undefined = d.readingText
+      ? {
+          reading: String(d.readingText),
+          keyThemes: Array.isArray(d.keyThemes) ? d.keyThemes : [],
+          ankitaBlessing: String(d.ankitaBlessing || ''),
+        }
+      : undefined;
+    return {
+      id: String(d.sourceReadingId || d.id || shareId),
+      timestamp: String(d.timestamp || ''),
+      spreadType: d.spreadType,
+      spreadName: String(d.spreadName || ''),
+      mood: d.mood ? String(d.mood) : undefined,
+      question: d.question ? String(d.question) : undefined,
+      drawnCards: Array.isArray(d.drawnCards) ? d.drawnCards : [],
+      readingResponse,
+      dailyInterpretation: d.dailyInterpretation ? String(d.dailyInterpretation) : undefined,
+    } as ReadingHistoryEntry;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+

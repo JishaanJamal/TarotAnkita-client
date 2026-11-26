@@ -15,6 +15,7 @@ import { OwnerVault } from './components/OwnerVault';
 import { DisclaimerBanner } from './components/DisclaimerBanner';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
+import { SharedReadingModal } from './components/SharedReadingModal';
 import { Footer } from './components/Footer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import {
@@ -47,6 +48,7 @@ import {
   deleteUserReading,
   loadAndSyncPrivilegedVault,
   loadOwnerGrant,
+  loadSharedReading,
   loadUserAppointments,
   loadUserReadings,
   resolveVerifiedStaffRole,
@@ -58,6 +60,7 @@ import {
   updateUserReadingSynthesis,
   updateUserThemePreference,
 } from './utils/firestoreService';
+import { decodeReadingSnapshot } from './utils/readingPermalink';
 import { CARD_BACK_THEMES } from './data/cardBackThemes';
 import deckBoxImg from './assets/images/tarot_deck_box_1784722363335.jpg';
 
@@ -86,6 +89,12 @@ export default function App() {
   const [readingHistory, setReadingHistory] = useState<ReadingHistoryEntry[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [selectedThemeId, setSelectedThemeId] = useState<string>(() => loadCardBackTheme('guest'));
+
+  // Shared Reading Permalink Modal state
+  const [sharedReading, setSharedReading] = useState<ReadingHistoryEntry | null>(null);
+  const [isLoadingSharedReading, setIsLoadingSharedReading] = useState<boolean>(false);
+  const [sharedReadingError, setSharedReadingError] = useState<string | null>(null);
+  const [permalinkDismissed, setPermalinkDismissed] = useState<boolean>(false);
 
   const activeCardBackImage =
     CARD_BACK_THEMES.find((t) => t.id === selectedThemeId)?.image || CARD_BACK_THEMES[0].image;
@@ -264,6 +273,78 @@ export default function App() {
       cancelled = true;
     };
   }, [authReady, firebaseUser]);
+
+  // Resolve shared reading permalink (?share=... or ?reading=...&s=...)
+  useEffect(() => {
+    if (permalinkDismissed || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const shareParam = params.get('share');
+    const readingParam = params.get('reading');
+    const snapshotParam = params.get('s');
+
+    if (!shareParam && !readingParam) return;
+
+    let cancelled = false;
+
+    const resolvePermalink = async () => {
+      if (shareParam) {
+        setIsLoadingSharedReading(true);
+        setSharedReadingError(null);
+        try {
+          const remoteEntry = await loadSharedReading(shareParam);
+          if (!cancelled) {
+            if (remoteEntry) {
+              setSharedReading(remoteEntry);
+            } else {
+              setSharedReadingError('This shared reading permalink could not be found or was removed.');
+            }
+          }
+        } catch {
+          if (!cancelled) {
+            setSharedReadingError('Unable to load this shared reading permalink.');
+          }
+        } finally {
+          if (!cancelled) setIsLoadingSharedReading(false);
+        }
+        return;
+      }
+
+      if (readingParam) {
+        const localMatch = readingHistory.find((r) => r.id === readingParam);
+        if (localMatch) {
+          setSharedReading(localMatch);
+          setSharedReadingError(null);
+          return;
+        }
+        if (snapshotParam) {
+          const decoded = decodeReadingSnapshot(snapshotParam);
+          if (decoded) {
+            setSharedReading(decoded);
+            setSharedReadingError(null);
+            return;
+          }
+        }
+        if (authReady) {
+          setSharedReadingError('This reading permalink was not found in your journal.');
+        }
+      }
+    };
+
+    void resolvePermalink();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, readingHistory, permalinkDismissed]);
+
+  const handleCloseSharedReading = useCallback(() => {
+    setPermalinkDismissed(true);
+    setSharedReading(null);
+    setSharedReadingError(null);
+    setIsLoadingSharedReading(false);
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, []);
 
   const handleGoogleLogin = useCallback(async () => {
     await signInWithPopup(auth, googleProvider);
@@ -483,6 +564,7 @@ export default function App() {
                   cardBackImage={activeCardBackImage}
                   selectedThemeId={selectedThemeId}
                   staffRole={staffRole}
+                  verifiedUserId={user?.isLoggedIn && user?.emailVerified ? user.id : undefined}
                   privilegedLore={dailyCard ? cardLoreMap[dailyCard.id] : undefined}
                   onNavigateTab={handleSetActiveTab}
                 />
@@ -601,6 +683,17 @@ export default function App() {
           onUpdateQuantity={handleUpdateQuantity}
           onRemoveItem={handleRemoveItem}
           onClearCart={handleClearCart}
+        />
+
+        <SharedReadingModal
+          entry={sharedReading}
+          isLoading={isLoadingSharedReading}
+          errorMessage={sharedReadingError}
+          onClose={handleCloseSharedReading}
+          onStartNewReading={() => {
+            handleCloseSharedReading();
+            handleSetActiveTab('reading');
+          }}
         />
       </div>
     </ErrorBoundary>

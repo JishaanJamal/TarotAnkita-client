@@ -28,6 +28,8 @@ import {
 import { TarotCardArtwork } from './TarotCardArtwork';
 import { TarotCardBack } from './TarotCardBack';
 import { ShareModal } from './ShareModal';
+import { buildReadingPermalink } from '../utils/readingPermalink';
+import { publishSharedReading } from '../utils/firestoreService';
 
 interface ReadingRoomProps {
   cardBackImage: string;
@@ -44,6 +46,7 @@ interface ReadingRoomProps {
 export const ReadingRoom: React.FC<ReadingRoomProps> = ({
   cardBackImage,
   selectedThemeId,
+  user,
   staffRole,
   cardLoreMap,
   readingPatterns,
@@ -66,6 +69,33 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
 
   const shuffleTimerRef = useRef<number | null>(null);
   const isStaff = staffRole === 'owner' || staffRole === 'admin';
+  const verifiedUserId = user?.isLoggedIn && user?.emailVerified ? user.id : undefined;
+
+  const currentReadingEntry: ReadingHistoryEntry | null =
+    currentReadingId && drawnCards.length > 0
+      ? {
+          id: currentReadingId,
+          timestamp: new Date().toISOString(),
+          spreadType: selectedSpread.id,
+          spreadName: selectedSpread.name,
+          mood: selectedMood || undefined,
+          question: question.trim() || undefined,
+          drawnCards: drawnCards.map((d) => ({
+            cardId: d.card.id,
+            cardName: d.card.name,
+            isReversed: d.isReversed,
+            positionTitle: d.positionTitle,
+            image: d.card.image,
+            arcana: d.card.arcana,
+            suit: d.card.suit,
+            element: d.card.element,
+          })),
+          readingResponse: readingResponse || undefined,
+        }
+      : null;
+  const currentShareUrl = currentReadingEntry
+    ? buildReadingPermalink(currentReadingEntry, verifiedUserId)
+    : undefined;
 
   useEffect(() => {
     return () => {
@@ -502,7 +532,12 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
 
               <button
                 type="button"
-                onClick={() => setIsShareOpen(true)}
+                onClick={() => {
+                  if (verifiedUserId && currentReadingEntry) {
+                    void publishSharedReading(verifiedUserId, currentReadingEntry).catch(() => {});
+                  }
+                  setIsShareOpen(true);
+                }}
                 className="px-4 py-2 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 text-xs font-mono font-semibold hover:brightness-110 flex items-center space-x-1.5 whitespace-nowrap shrink-0"
               >
                 <Share2 className="w-3.5 h-3.5" />
@@ -539,6 +574,7 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
         onClose={() => setIsShareOpen(false)}
         title={`Tarot Reading · ${selectedSpread.name}`}
         shareText={buildShareableReadingText()}
+        shareUrl={currentShareUrl}
       />
 
       {/* Drawn Card Inspector / Unique Card Back Flip Modal */}

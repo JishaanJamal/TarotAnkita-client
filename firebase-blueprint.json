@@ -496,6 +496,98 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SharedReading": {
+      "title": "SharedReading",
+      "description": "Sanitized, PII-free reading snapshot published by its owner for permalink social sharing.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceReadingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "spreadType": {
+          "type": "string",
+          "enum": [
+            "single",
+            "three",
+            "elemental",
+            "chakra",
+            "daily"
+          ]
+        },
+        "spreadName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mood": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "drawnCards": {
+          "type": "array",
+          "description": "List of 1 to 10 drawn card summary objects."
+        },
+        "readingText": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "keyThemes": {
+          "type": "array",
+          "description": "Up to 8 concise reading theme strings."
+        },
+        "ankitaBlessing": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "dailyInterpretation": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "sourceReadingId",
+        "timestamp",
+        "spreadType",
+        "spreadName",
+        "drawnCards",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -540,6 +632,12 @@
         "$ref": "#/entities/ReadingPattern"
       },
       "description": "Restricted reading patterns and archetypal resemblance mechanics; accessible solely to Ankita Swami and Jamal Ahmed."
+    },
+    "/shared_readings/{shareId}": {
+      "schema": {
+        "$ref": "#/entities/SharedReading"
+      },
+      "description": "Publicly readable (single-doc get only, no listing, zero PII) tarot reading snapshots for permalink sharing."
     }
   }
 }

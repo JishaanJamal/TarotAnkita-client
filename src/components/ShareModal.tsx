@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Share2, Copy, Check, Mail, Send, MessageCircle, ExternalLink } from 'lucide-react';
+import { X, Share2, Copy, Check, Mail, Send, MessageCircle, ExternalLink, Link2 } from 'lucide-react';
+import { copyTextToClipboard } from '../utils/readingPermalink';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -17,6 +18,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   shareUrl,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -51,10 +53,16 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     }
   };
 
-  const handleCopy = () => {
-    navigator.clipboard?.writeText(`${shareText}\n\n${resolvedUrl}`).catch(() => {});
+  const handleCopy = async () => {
+    await copyTextToClipboard(`${shareText}\n\n${resolvedUrl}`);
     setCopied(true);
     setTimeout(() => setCopied(false), 2200);
+  };
+
+  const handleCopyLinkOnly = async () => {
+    await copyTextToClipboard(resolvedUrl);
+    setLinkCopied(true);
+    setTimeout(() => setLinkCopied(false), 2200);
   };
 
   const socialPlatforms = [
@@ -150,14 +158,23 @@ export const ShareModal: React.FC<ShareModalProps> = ({
         </div>
 
         {/* Copy & Native Share Actions */}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-amber-500/15">
+        <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-amber-500/15">
           <button
             type="button"
-            onClick={handleCopy}
+            onClick={() => void handleCopy()}
             className="flex-1 py-2.5 px-4 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-xs uppercase tracking-wider hover:brightness-110 flex items-center justify-center gap-2 whitespace-nowrap"
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? 'Copied Insight!' : 'Copy Text & Link'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleCopyLinkOnly()}
+            className="py-2.5 px-4 rounded-full bg-stone-950 border border-amber-500/30 text-amber-200 hover:bg-stone-800 font-mono text-xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+          >
+            {linkCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Link2 className="w-3.5 h-3.5 text-amber-400" />}
+            <span>{linkCopied ? 'Link Copied!' : 'Copy Permalink'}</span>
           </button>
 
           {canNativeShare && (

@@ -8,6 +8,7 @@
 5. **Immutable Ownership & Server Timestamps**: `uid`, `userId`, `createdAt` cannot be modified after creation, and `createdAt`/`updatedAt` must equal `request.time`.
 6. **Terminal State Locking**: Cancelled appointments (`status == 'cancelled'`) cannot be modified by non-staff users.
 7. **Strict Shape & Size Bounds**: Every string has `.size()` bounds matching `firebase-blueprint.json`; IDs match `^[a-zA-Z0-9_\-]+$`; creates enforce `keys().hasAll(...) && keys().hasOnly(...)`; updates enforce `affectedKeys().hasOnly(...)`.
+8. **Shared Reading Permalink Isolation**: `/shared_readings/{shareId}` contains zero PII (no email, phone, or displayName), forbids `list` queries (`allow list: if false`), permits `get` only by exact valid ID, and allows `create`/`update`/`delete` solely by the verified owner matching `ownerUid == request.auth.uid`.
 
 ## 2. Adversarial "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Unauthenticated read of `/privileged_card_lore/0-the-fool`**: `auth = null` -> DENIED.
@@ -22,3 +23,4 @@
 10. **Immutable Field Mutation**: `PATCH /users/u1` modifying `uid` or `createdAt` -> DENIED.
 11. **Terminal State Bypass on Cancelled Appointment**: `PATCH /users/u1/appointments/a1` changing `status` from `'cancelled'` back to `'confirmed'` -> DENIED.
 12. **Denial-of-Wallet Oversized String**: `POST /privileged_card_lore/0-the-fool` by staff with `completeInfo` > 4000 chars -> DENIED.
+13. **Shared Reading Enumeration / Hijack**: `LIST /shared_readings` or `PATCH /shared_readings/{shareId}` by non-owner -> DENIED.

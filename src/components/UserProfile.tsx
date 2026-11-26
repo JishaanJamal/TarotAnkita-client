@@ -24,6 +24,7 @@ import {
 import { ReadingHistoryEntry, StaffRoleType, User } from '../types';
 import { CARD_BACK_THEMES } from '../data/cardBackThemes';
 import { TarotCardArtwork } from './TarotCardArtwork';
+import { SocialShare } from './SocialShare';
 
 interface UserProfileProps {
   user: User | null;
@@ -95,6 +96,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     });
   }, [readingHistory, filterType, searchTerm, sortOrder]);
 
+  const verifiedUserId = user?.isLoggedIn && user?.emailVerified ? user.id : undefined;
   const totalSpreadReadings = readingHistory.filter((r) => r.spreadType !== 'daily').length;
   const totalDailyDraws = readingHistory.filter((r) => r.spreadType === 'daily').length;
 
@@ -538,13 +540,19 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <SocialShare
+                        entry={entry}
+                        verifiedUserId={verifiedUserId}
+                        variant="row"
+                      />
+
                       <button
                         type="button"
                         onClick={() => handleCopyEntry(entry)}
-                        aria-label="Copy reading to clipboard"
+                        aria-label="Copy full reading text to clipboard"
                         className="p-2 rounded-lg bg-stone-950 border border-amber-500/20 text-stone-300 hover:text-amber-200 transition-colors"
-                        title="Copy reading"
+                        title="Copy full reading text"
                       >
                         {copiedId === entry.id ? (
                           <Check className="w-4 h-4 text-emerald-400" />
@@ -657,6 +665,12 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                           Cards were drawn for this spread without running an AI narrative synthesis.
                         </div>
                       )}
+
+                      <SocialShare
+                        entry={entry}
+                        verifiedUserId={verifiedUserId}
+                        variant="panel"
+                      />
                     </div>
                   )}
                 </article>
