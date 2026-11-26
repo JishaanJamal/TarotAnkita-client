@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
+import { auth, googleProvider } from './firebase';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { DailyCardWidget } from './components/DailyCardWidget';
@@ -9,10 +11,12 @@ import { ReadingRoom } from './components/ReadingRoom';
 import { GroundedOracleChat } from './components/GroundedOracleChat';
 import { AppointmentBooking } from './components/AppointmentBooking';
 import { UserProfile } from './components/UserProfile';
+import { OwnerVault } from './components/OwnerVault';
 import { DisclaimerBanner } from './components/DisclaimerBanner';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
 import { Footer } from './components/Footer';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import {
   DeckEdition,
   CartItem,
@@ -21,122 +25,395 @@ import {
   TarotCard,
   ReadingHistoryEntry,
   ReadingResponse,
+  Appointment,
+  StaffRoleType,
+  PrivilegedCardLore,
+  ReadingPattern,
+  StaffGrant,
 } from './types';
 import {
   getOrCreateDailyCard,
   loadReadingHistory,
   saveReadingHistory,
+  loadPersistedCart,
+  savePersistedCart,
+  loadAppointments,
+  saveAppointments,
+  loadCardBackTheme,
+  saveCardBackTheme,
 } from './utils/tarotStorage';
-
-// Asset paths generated
+import {
+  claimOwnerAccessWithGrant,
+  deleteUserReading,
+  loadAndSyncPrivilegedVault,
+  loadOwnerGrant,
+  loadUserAppointments,
+  loadUserReadings,
+  resolveVerifiedStaffRole,
+  saveOwnerGrant,
+  savePrivilegedCardLore,
+  saveUserAppointment,
+  saveUserReading,
+  syncUserProfile,
+  updateUserReadingSynthesis,
+  updateUserThemePreference,
+} from './utils/firestoreService';
+import { CARD_BACK_THEMES } from './data/cardBackThemes';
 import deckBoxImg from './assets/images/tarot_deck_box_1784722363335.jpg';
-import cardBackImg from './assets/images/tarot_card_back_1784722377964.jpg';
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<string>('overview');
-  const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [activeTab, setActiveTabState] = useState<string>('overview');
+  const [cartItems, setCartItems] = useState<CartItem[]>(() => loadPersistedCart());
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
 
-  // Customer Auth state
-  const [user, setUser] = useState<User | null>({
-    id: 'demo_seeker_888',
-    name: 'Ankita Seeker',
-    email: 'seeker@ankitaswami.com',
-    isLoggedIn: true,
-    memberSince: '2026',
-  });
+  // Firebase Auth & RBAC state
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [staffRole, setStaffRole] = useState<StaffRoleType | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [authReason, setAuthReason] = useState<string | null>(null);
 
-  // Daily Card & Reading History state
+  // Privileged Owner/Admin Vault state (Ankita Swami & Jamal Ahmed only)
+  const [cardLoreMap, setCardLoreMap] = useState<Record<string, PrivilegedCardLore>>({});
+  const [readingPatterns, setReadingPatterns] = useState<ReadingPattern[]>([]);
+  const [ownerGrant, setOwnerGrant] = useState<StaffGrant | null>(null);
+  const [isLoadingVault, setIsLoadingVault] = useState<boolean>(false);
+
+  // Daily Card, Reading History, Theme & Appointments state
   const [dailyDraw, setDailyDraw] = useState<DailyCardDraw | null>(null);
   const [dailyCard, setDailyCard] = useState<TarotCard | null>(null);
   const [readingHistory, setReadingHistory] = useState<ReadingHistoryEntry[]>([]);
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [selectedThemeId, setSelectedThemeId] = useState<string>(() => loadCardBackTheme('guest'));
 
-  // Initialize daily card and reading history whenever user changes
+  const activeCardBackImage =
+    CARD_BACK_THEMES.find((t) => t.id === selectedThemeId)?.image || CARD_BACK_THEMES[0].image;
+
+  const handleSetActiveTab = useCallback((tab: string) => {
+    setActiveTabState(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  // Persist cart items locally
   useEffect(() => {
-    const userId = user?.id || 'guest';
-    const existingHistory = loadReadingHistory(userId);
-    const { draw, card } = getOrCreateDailyCard(userId);
+    savePersistedCart(cartItems);
+  }, [cartItems]);
 
-    setDailyDraw(draw);
-    setDailyCard(card);
+  // Listen to Firebase Auth state
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      setFirebaseUser(fbUser);
 
-    // Ensure today's automatic daily card draw is logged once in Reading History
-    const dailyEntryId = `daily_${draw.date}`;
-    const hasDailyEntry = existingHistory.some((entry) => entry.id === dailyEntryId);
+      if (!fbUser) {
+        setUser(null);
+        setStaffRole(null);
+        setCardLoreMap({});
+        setReadingPatterns([]);
+        setOwnerGrant(null);
+        setAuthReady(true);
+        return;
+      }
 
-    if (!hasDailyEntry) {
-      const dailyEntry: ReadingHistoryEntry = {
-        id: dailyEntryId,
-        timestamp: draw.drawnAt,
-        spreadType: 'daily',
-        spreadName: 'Daily Card Guidance',
-        drawnCards: [
-          {
-            cardId: card.id,
-            cardName: card.name,
-            isReversed: draw.isReversed,
-            positionTitle: 'Card of the Day',
-            image: card.image,
-            arcana: card.arcana,
-            suit: card.suit,
-            element: card.element,
-          },
-        ],
-        dailyInterpretation: draw.interpretation,
-      };
-      const updatedHistory = [dailyEntry, ...existingHistory];
-      saveReadingHistory(userId, updatedHistory);
-      setReadingHistory(updatedHistory);
-    } else {
-      setReadingHistory(existingHistory);
+      try {
+        const localTheme = loadCardBackTheme(fbUser.uid);
+        const { selectedThemeId: cloudTheme } = await syncUserProfile(fbUser, localTheme);
+        setSelectedThemeId(cloudTheme);
+        saveCardBackTheme(fbUser.uid, cloudTheme);
+
+        const resolvedRole = await resolveVerifiedStaffRole(fbUser);
+        setStaffRole(resolvedRole);
+
+        setUser({
+          id: fbUser.uid,
+          name:
+            resolvedRole === 'owner'
+              ? 'Ankita Swami'
+              : resolvedRole === 'admin'
+              ? 'Jamal Ahmed'
+              : fbUser.displayName || fbUser.email?.split('@')[0] || 'Seeker',
+          email: fbUser.email || '',
+          isLoggedIn: true,
+          emailVerified: fbUser.emailVerified,
+          role: resolvedRole || 'seeker',
+          memberSince: new Date().getFullYear().toString(),
+        });
+
+        if (resolvedRole === 'owner' || resolvedRole === 'admin') {
+          setIsLoadingVault(true);
+          try {
+            const [vaultData, grantData] = await Promise.all([
+              loadAndSyncPrivilegedVault(fbUser),
+              loadOwnerGrant(),
+            ]);
+            setCardLoreMap(vaultData.cardLoreMap);
+            setReadingPatterns(vaultData.readingPatterns);
+            setOwnerGrant(grantData);
+          } finally {
+            setIsLoadingVault(false);
+          }
+        } else {
+          setCardLoreMap({});
+          setReadingPatterns([]);
+          setOwnerGrant(null);
+        }
+      } catch (err) {
+        console.error('Error hydrating authenticated session:', err);
+      } finally {
+        setAuthReady(true);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Load daily card, reading history, and appointments once auth is ready
+  useEffect(() => {
+    if (!authReady) return;
+    let cancelled = false;
+
+    const hydrateUserData = async () => {
+      const uid = firebaseUser?.uid;
+      const storageKey = uid || 'guest';
+      const { draw, card } = getOrCreateDailyCard(storageKey);
+
+      if (!cancelled) {
+        setDailyDraw(draw);
+        setDailyCard(card);
+        setSelectedThemeId(loadCardBackTheme(storageKey));
+      }
+
+      if (uid && firebaseUser?.emailVerified) {
+        try {
+          const [cloudReadings, cloudAppts] = await Promise.all([
+            loadUserReadings(uid),
+            loadUserAppointments(uid),
+          ]);
+
+          const dailyEntryId = `daily_${draw.date}`;
+          const hasDaily = cloudReadings.some((r) => r.id === dailyEntryId);
+
+          if (!hasDaily) {
+            const dailyEntry: ReadingHistoryEntry = {
+              id: dailyEntryId,
+              timestamp: draw.drawnAt,
+              spreadType: 'daily',
+              spreadName: 'Daily Card Guidance',
+              drawnCards: [
+                {
+                  cardId: card.id,
+                  cardName: card.name,
+                  isReversed: draw.isReversed,
+                  positionTitle: 'Card of the Day',
+                  image: card.image,
+                  arcana: card.arcana,
+                  suit: card.suit,
+                  element: card.element,
+                },
+              ],
+              dailyInterpretation: draw.interpretation,
+            };
+            await saveUserReading(uid, dailyEntry);
+            if (!cancelled) setReadingHistory([dailyEntry, ...cloudReadings]);
+          } else if (!cancelled) {
+            setReadingHistory(cloudReadings);
+          }
+
+          if (!cancelled) setAppointments(cloudAppts);
+        } catch (err) {
+          console.error('Error loading Firestore user history:', err);
+        }
+      } else {
+        const existingHistory = loadReadingHistory('guest');
+        const dailyEntryId = `daily_${draw.date}`;
+        const hasDaily = existingHistory.some((r) => r.id === dailyEntryId);
+
+        if (!hasDaily) {
+          const dailyEntry: ReadingHistoryEntry = {
+            id: dailyEntryId,
+            timestamp: draw.drawnAt,
+            spreadType: 'daily',
+            spreadName: 'Daily Card Guidance',
+            drawnCards: [
+              {
+                cardId: card.id,
+                cardName: card.name,
+                isReversed: draw.isReversed,
+                positionTitle: 'Card of the Day',
+                image: card.image,
+                arcana: card.arcana,
+                suit: card.suit,
+                element: card.element,
+              },
+            ],
+            dailyInterpretation: draw.interpretation,
+          };
+          const updated = [dailyEntry, ...existingHistory];
+          saveReadingHistory('guest', updated);
+          if (!cancelled) setReadingHistory(updated);
+        } else if (!cancelled) {
+          setReadingHistory(existingHistory);
+        }
+
+        if (!cancelled) setAppointments(loadAppointments('guest'));
+      }
+    };
+
+    void hydrateUserData();
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, firebaseUser]);
+
+  const handleGoogleLogin = useCallback(async () => {
+    await signInWithPopup(auth, googleProvider);
+  }, []);
+
+  const handleClaimOwnerAccess = useCallback(async () => {
+    if (!firebaseUser) {
+      return { claimed: false, message: 'Sign in with Google first.' };
     }
-  }, [user?.id]);
+    const role = await claimOwnerAccessWithGrant(firebaseUser);
+    if (role === 'owner' || role === 'admin') {
+      setStaffRole(role);
+      setUser((prev) =>
+        prev ? { ...prev, name: 'Ankita Swami', role } : prev
+      );
+      setIsLoadingVault(true);
+      try {
+        const [vaultData, grantData] = await Promise.all([
+          loadAndSyncPrivilegedVault(firebaseUser),
+          loadOwnerGrant(),
+        ]);
+        setCardLoreMap(vaultData.cardLoreMap);
+        setReadingPatterns(vaultData.readingPatterns);
+        setOwnerGrant(grantData);
+      } finally {
+        setIsLoadingVault(false);
+      }
+      return { claimed: true, message: 'Website Owner access unlocked for Ankita Swami.' };
+    }
+    return {
+      claimed: false,
+      message: 'No active Website Owner grant matches your signed-in Google email.',
+    };
+  }, [firebaseUser]);
+
+  const handleLogout = useCallback(async () => {
+    await signOut(auth);
+    if (activeTab === 'vault') {
+      setActiveTabState('overview');
+    }
+  }, [activeTab]);
 
   const handleSaveReading = useCallback(
     (entry: ReadingHistoryEntry) => {
-      const userId = user?.id || 'guest';
-      setReadingHistory((prev) => {
-        const updated = [entry, ...prev];
-        saveReadingHistory(userId, updated);
-        return updated;
-      });
+      setReadingHistory((prev) => [entry, ...prev]);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserReading(firebaseUser.uid, entry);
+      } else {
+        setReadingHistory((current) => {
+          saveReadingHistory('guest', current);
+          return current;
+        });
+      }
     },
-    [user?.id]
+    [firebaseUser]
   );
 
   const handleUpdateReading = useCallback(
-    (readingId: string, readingResponse: ReadingResponse) => {
-      const userId = user?.id || 'guest';
+    (readingId: string, readingResponse: ReadingResponse, mood?: string) => {
       setReadingHistory((prev) => {
         const updated = prev.map((entry) =>
-          entry.id === readingId ? { ...entry, readingResponse } : entry
+          entry.id === readingId
+            ? { ...entry, readingResponse, ...(mood ? { mood } : {}) }
+            : entry
         );
-        saveReadingHistory(userId, updated);
+        if (!firebaseUser?.uid) {
+          saveReadingHistory('guest', updated);
+        }
         return updated;
       });
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateUserReadingSynthesis(firebaseUser.uid, readingId, readingResponse, mood);
+      }
     },
-    [user?.id]
+    [firebaseUser]
   );
 
   const handleDeleteReading = useCallback(
     (readingId: string) => {
-      const userId = user?.id || 'guest';
       setReadingHistory((prev) => {
         const updated = prev.filter((entry) => entry.id !== readingId);
-        saveReadingHistory(userId, updated);
+        if (!firebaseUser?.uid) {
+          saveReadingHistory('guest', updated);
+        }
         return updated;
       });
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void deleteUserReading(firebaseUser.uid, readingId);
+      }
     },
-    [user?.id]
+    [firebaseUser]
   );
 
   const handleClearHistory = useCallback(() => {
-    const userId = user?.id || 'guest';
-    saveReadingHistory(userId, []);
+    const currentEntries = [...readingHistory];
     setReadingHistory([]);
-  }, [user?.id]);
+    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      currentEntries.forEach((entry) => {
+        void deleteUserReading(firebaseUser.uid, entry.id);
+      });
+    } else {
+      saveReadingHistory('guest', []);
+    }
+  }, [firebaseUser, readingHistory]);
+
+  const handleBookAppointment = useCallback(
+    (appointment: Appointment) => {
+      setAppointments((prev) => {
+        const updated = [appointment, ...prev];
+        if (!firebaseUser?.uid) {
+          saveAppointments('guest', updated);
+        }
+        return updated;
+      });
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void saveUserAppointment(firebaseUser.uid, appointment);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const handleSelectTheme = useCallback(
+    (themeId: string) => {
+      const storageKey = firebaseUser?.uid || 'guest';
+      setSelectedThemeId(themeId);
+      saveCardBackTheme(storageKey, themeId);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateUserThemePreference(firebaseUser.uid, themeId);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const handleSaveCardLore = useCallback(
+    async (lore: PrivilegedCardLore) => {
+      if (!firebaseUser?.uid) return;
+      await savePrivilegedCardLore(firebaseUser.uid, lore);
+      setCardLoreMap((prev) => ({ ...prev, [lore.cardId]: lore }));
+    },
+    [firebaseUser]
+  );
+
+  const handleSaveOwnerGrant = useCallback(
+    async (ownerEmail: string, displayName: string) => {
+      if (!firebaseUser?.uid) return;
+      const saved = await saveOwnerGrant(firebaseUser.uid, ownerEmail, displayName, true);
+      setOwnerGrant(saved);
+    },
+    [firebaseUser]
+  );
 
   const handleRequireLogin = (reason: string) => {
     setAuthReason(reason);
@@ -148,9 +425,9 @@ export default function App() {
     setCartItems((prev) => {
       const existingIndex = prev.findIndex((item) => item.edition.id === edition.id);
       if (existingIndex > -1) {
-        const updated = [...prev];
-        updated[existingIndex].quantity += 1;
-        return updated;
+        return prev.map((item, idx) =>
+          idx === existingIndex ? { ...item, quantity: item.quantity + 1 } : item
+        );
       }
       return [...prev, { edition, quantity: 1 }];
     });
@@ -179,113 +456,153 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-stone-950 font-sans text-amber-50 selection:bg-amber-500 selection:text-stone-950 flex flex-col justify-between">
-      <div>
-        <DisclaimerBanner />
-        <Header
-          activeTab={activeTab}
-          setActiveTab={setActiveTab}
-          cartItems={cartItems}
-          setIsCartOpen={setIsCartOpen}
+    <ErrorBoundary>
+      <div className="min-h-screen bg-stone-950 font-sans text-amber-50 selection:bg-amber-500 selection:text-stone-950 flex flex-col justify-between">
+        <div>
+          <DisclaimerBanner />
+          <Header
+            activeTab={activeTab}
+            setActiveTab={handleSetActiveTab}
+            cartItems={cartItems}
+            setIsCartOpen={setIsCartOpen}
+            user={user}
+            staffRole={staffRole}
+            setIsAuthModalOpen={(open) => {
+              setAuthReason(null);
+              setIsAuthModalOpen(open);
+            }}
+          />
+
+          <main>
+            {activeTab === 'overview' && (
+              <>
+                <Hero setActiveTab={handleSetActiveTab} deckBoxImage={deckBoxImg} />
+                <DailyCardWidget
+                  dailyDraw={dailyDraw}
+                  card={dailyCard}
+                  cardBackImage={activeCardBackImage}
+                  selectedThemeId={selectedThemeId}
+                  staffRole={staffRole}
+                  privilegedLore={dailyCard ? cardLoreMap[dailyCard.id] : undefined}
+                  onNavigateTab={handleSetActiveTab}
+                />
+                <DeckOverview
+                  onAddToCart={handleAddToCart}
+                  setIsCartOpen={setIsCartOpen}
+                  cardBackImage={activeCardBackImage}
+                  deckBoxImage={deckBoxImg}
+                />
+              </>
+            )}
+
+            {activeTab === 'shuffle-test' && (
+              <ShuffleSimulator
+                cardBackImage={activeCardBackImage}
+                selectedThemeId={selectedThemeId}
+              />
+            )}
+
+            {activeTab === 'library' && (
+              <CardLibrary
+                cardBackImage={activeCardBackImage}
+                selectedThemeId={selectedThemeId}
+                user={user}
+                staffRole={staffRole}
+                cardLoreMap={cardLoreMap}
+                onRequireLogin={handleRequireLogin}
+              />
+            )}
+
+            {activeTab === 'reading' && (
+              <ReadingRoom
+                cardBackImage={activeCardBackImage}
+                selectedThemeId={selectedThemeId}
+                user={user}
+                staffRole={staffRole}
+                cardLoreMap={cardLoreMap}
+                readingPatterns={readingPatterns}
+                onRequireLogin={handleRequireLogin}
+                onSaveReading={handleSaveReading}
+                onUpdateReading={handleUpdateReading}
+              />
+            )}
+
+            {activeTab === 'oracle-chat' && <GroundedOracleChat />}
+
+            {activeTab === 'appointment' && (
+              <AppointmentBooking
+                user={user}
+                onRequireLogin={handleRequireLogin}
+                appointments={appointments}
+                onBookAppointment={handleBookAppointment}
+              />
+            )}
+
+            {activeTab === 'vault' && (
+              <OwnerVault
+                user={user}
+                staffRole={staffRole}
+                selectedThemeId={selectedThemeId}
+                cardLoreMap={cardLoreMap}
+                readingPatterns={readingPatterns}
+                ownerGrant={ownerGrant}
+                isLoadingVault={isLoadingVault}
+                onSaveCardLore={handleSaveCardLore}
+                onSaveOwnerGrant={handleSaveOwnerGrant}
+                onOpenAuth={() => {
+                  setAuthReason(null);
+                  setIsAuthModalOpen(true);
+                }}
+              />
+            )}
+
+            {activeTab === 'profile' && (
+              <UserProfile
+                user={user}
+                staffRole={staffRole}
+                readingHistory={readingHistory}
+                selectedThemeId={selectedThemeId}
+                onSelectTheme={handleSelectTheme}
+                onDeleteReading={handleDeleteReading}
+                onClearHistory={handleClearHistory}
+                onNavigateTab={handleSetActiveTab}
+                onOpenAuth={() => {
+                  setAuthReason(null);
+                  setIsAuthModalOpen(true);
+                }}
+                onClaimOwnerAccess={handleClaimOwnerAccess}
+                onLogout={() => {
+                  void handleLogout();
+                }}
+              />
+            )}
+          </main>
+        </div>
+
+        <Footer />
+
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => setIsAuthModalOpen(false)}
           user={user}
-          setIsAuthModalOpen={(open) => {
-            setAuthReason(null);
-            setIsAuthModalOpen(open);
-          }}
+          onGoogleLogin={handleGoogleLogin}
+          onClaimOwnerAccess={handleClaimOwnerAccess}
+          onLogout={handleLogout}
+          onOpenProfile={() => handleSetActiveTab('profile')}
+          onOpenVault={() => handleSetActiveTab('vault')}
+          requiredActionReason={authReason}
         />
 
-        {/* Tab Views */}
-        <main>
-          {activeTab === 'overview' && (
-            <>
-              <Hero setActiveTab={setActiveTab} deckBoxImage={deckBoxImg} />
-              <DailyCardWidget
-                dailyDraw={dailyDraw}
-                card={dailyCard}
-                cardBackImage={cardBackImg}
-                onNavigateTab={setActiveTab}
-              />
-              <DeckOverview
-                onAddToCart={handleAddToCart}
-                setIsCartOpen={setIsCartOpen}
-                cardBackImage={cardBackImg}
-                deckBoxImage={deckBoxImg}
-              />
-            </>
-          )}
-
-          {activeTab === 'shuffle-test' && (
-            <ShuffleSimulator cardBackImage={cardBackImg} />
-          )}
-
-          {activeTab === 'library' && (
-            <CardLibrary
-              cardBackImage={cardBackImg}
-              user={user}
-              onRequireLogin={handleRequireLogin}
-            />
-          )}
-
-          {activeTab === 'reading' && (
-            <ReadingRoom
-              cardBackImage={cardBackImg}
-              user={user}
-              onRequireLogin={handleRequireLogin}
-              onSaveReading={handleSaveReading}
-              onUpdateReading={handleUpdateReading}
-            />
-          )}
-
-          {activeTab === 'oracle-chat' && (
-            <GroundedOracleChat />
-          )}
-
-          {activeTab === 'appointment' && (
-            <AppointmentBooking
-              user={user}
-              onRequireLogin={handleRequireLogin}
-            />
-          )}
-
-          {activeTab === 'profile' && (
-            <UserProfile
-              user={user}
-              readingHistory={readingHistory}
-              onDeleteReading={handleDeleteReading}
-              onClearHistory={handleClearHistory}
-              onNavigateTab={setActiveTab}
-              onOpenAuth={() => {
-                setAuthReason(null);
-                setIsAuthModalOpen(true);
-              }}
-              onLogout={() => setUser(null)}
-            />
-          )}
-        </main>
+        <CartDrawer
+          isOpen={isCartOpen}
+          onClose={() => setIsCartOpen(false)}
+          cartItems={cartItems}
+          user={user}
+          onUpdateQuantity={handleUpdateQuantity}
+          onRemoveItem={handleRemoveItem}
+          onClearCart={handleClearCart}
+        />
       </div>
-
-      <Footer />
-
-      {/* Auth Modal */}
-      <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        user={user}
-        onLogin={(usr) => setUser(usr)}
-        onLogout={() => setUser(null)}
-        onOpenProfile={() => setActiveTab('profile')}
-        requiredActionReason={authReason}
-      />
-
-      {/* Cart Drawer */}
-      <CartDrawer
-        isOpen={isCartOpen}
-        onClose={() => setIsCartOpen(false)}
-        cartItems={cartItems}
-        onUpdateQuantity={handleUpdateQuantity}
-        onRemoveItem={handleRemoveItem}
-        onClearCart={handleClearCart}
-      />
-    </div>
+    </ErrorBoundary>
   );
 }

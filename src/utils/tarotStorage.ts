@@ -1,5 +1,22 @@
 import { TAROT_CARDS } from '../data/tarotCards';
-import { DailyCardDraw, ReadingHistoryEntry, TarotCard } from '../types';
+import {
+  Appointment,
+  CartItem,
+  DailyCardDraw,
+  ReadingHistoryEntry,
+  TarotCard,
+  User,
+} from '../types';
+
+export function isSafeExternalUrl(rawUrl?: string | null): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const year = date.getFullYear();
@@ -22,16 +39,95 @@ export function formatReadableDate(dateStr: string): string {
 export function buildDailyInterpretation(card: TarotCard, isReversed: boolean): string {
   const orientationGuidance = isReversed ? card.reversedMeaning : card.uprightMeaning;
   const focusWords = card.keywords.slice(0, 3).join(', ');
+  const lowerGuidance = orientationGuidance
+    ? orientationGuidance.charAt(0).toLowerCase() + orientationGuidance.slice(1)
+    : '';
 
   if (isReversed) {
-    return `Today's mirror turns inward through ${card.name} (Reversed), inviting gentle awareness around ${focusWords.toLowerCase()}. Notice where ${orientationGuidance.charAt(0).toLowerCase() + orientationGuidance.slice(1)} ${card.ankitaCommentary}`;
+    return `Today's mirror turns inward through ${card.name} (Reversed), inviting gentle awareness around ${focusWords.toLowerCase()}. Notice where ${lowerGuidance}`;
   }
 
-  return `Today's energy opens with ${card.name}, illuminating a path of ${focusWords.toLowerCase()}. ${orientationGuidance} ${card.ankitaCommentary}`;
+  return `Today's energy opens with ${card.name}, illuminating a path of ${focusWords.toLowerCase()}. ${orientationGuidance}`;
 }
 
 const DAILY_CARD_STORAGE_PREFIX = 'ankita_daily_card_v1_';
 const READING_HISTORY_STORAGE_PREFIX = 'ankita_reading_history_v1_';
+const USER_STORAGE_KEY = 'ankita_user_profile_v1';
+const CART_STORAGE_KEY = 'ankita_cart_items_v1';
+const APPOINTMENTS_STORAGE_PREFIX = 'ankita_appointments_v1_';
+
+const DEFAULT_DEMO_USER: User = {
+  id: 'demo_seeker_888',
+  name: 'Ankita Seeker',
+  email: 'seeker@ankitaswami.com',
+  isLoggedIn: true,
+  memberSince: '2026',
+};
+
+export function loadPersistedUser(): User | null {
+  try {
+    const raw = localStorage.getItem(USER_STORAGE_KEY);
+    if (raw === null) {
+      return DEFAULT_DEMO_USER;
+    }
+    const parsed = JSON.parse(raw);
+    if (parsed === null) return null;
+    if (parsed && typeof parsed.id === 'string' && typeof parsed.email === 'string') {
+      return parsed as User;
+    }
+    return DEFAULT_DEMO_USER;
+  } catch {
+    return DEFAULT_DEMO_USER;
+  }
+}
+
+export function savePersistedUser(user: User | null): void {
+  try {
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(user));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadPersistedCart(): CartItem[] {
+  try {
+    const raw = localStorage.getItem(CART_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function savePersistedCart(items: CartItem[]): void {
+  try {
+    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function loadAppointments(userId?: string): Appointment[] {
+  const key = `${APPOINTMENTS_STORAGE_PREFIX}${userId || 'guest'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveAppointments(userId: string | undefined, appointments: Appointment[]): void {
+  const key = `${APPOINTMENTS_STORAGE_PREFIX}${userId || 'guest'}`;
+  try {
+    localStorage.setItem(key, JSON.stringify(appointments));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 export function getOrCreateDailyCard(userId?: string): {
   draw: DailyCardDraw;
@@ -94,6 +190,26 @@ export function saveReadingHistory(userId: string | undefined, entries: ReadingH
   const key = `${READING_HISTORY_STORAGE_PREFIX}${userId || 'guest'}`;
   try {
     localStorage.setItem(key, JSON.stringify(entries));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+const CARD_BACK_THEME_PREFIX = 'ankita_card_back_theme_v1_';
+
+export function loadCardBackTheme(userId?: string): string {
+  const key = `${CARD_BACK_THEME_PREFIX}${userId || 'guest'}`;
+  try {
+    return localStorage.getItem(key) || 'classic-gold';
+  } catch {
+    return 'classic-gold';
+  }
+}
+
+export function saveCardBackTheme(userId: string | undefined, themeId: string): void {
+  const key = `${CARD_BACK_THEME_PREFIX}${userId || 'guest'}`;
+  try {
+    localStorage.setItem(key, themeId);
   } catch {
     // Ignore storage quota errors
   }

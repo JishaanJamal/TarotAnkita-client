@@ -1,0 +1,545 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated seeker account profile and card back theme preference.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "selectedThemeId": {
+          "type": "string",
+          "enum": [
+            "classic-gold",
+            "lunar-obsidian",
+            "botanical-emerald",
+            "astral-crimson"
+          ]
+        },
+        "memberSince": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 10
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "selectedThemeId",
+        "memberSince",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReadingEntry": {
+      "title": "ReadingEntry",
+      "description": "Chronological tarot spread or daily card reading logged under a user's private journal.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "spreadType": {
+          "type": "string",
+          "enum": [
+            "single",
+            "three",
+            "elemental",
+            "chakra",
+            "daily"
+          ]
+        },
+        "spreadName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "mood": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "drawnCards": {
+          "type": "array",
+          "description": "List of 1 to 10 drawn card summary objects."
+        },
+        "readingText": {
+          "type": "string",
+          "maxLength": 8000
+        },
+        "keyThemes": {
+          "type": "array",
+          "description": "Up to 8 concise reading theme strings."
+        },
+        "ankitaBlessing": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "dailyInterpretation": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "timestamp",
+        "spreadType",
+        "spreadName",
+        "drawnCards",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AppointmentRecord": {
+      "title": "AppointmentRecord",
+      "description": "Private 1-on-1 tarot consultation booking owned by the customer.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "serviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "serviceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "durationMinutes": {
+          "type": "number"
+        },
+        "price": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20
+        },
+        "timeSlot": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 32
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "customerEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "customerPhone": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "pending",
+            "cancelled"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "serviceId",
+        "serviceName",
+        "durationMinutes",
+        "price",
+        "date",
+        "timeSlot",
+        "customerName",
+        "customerEmail",
+        "customerPhone",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffGrant": {
+      "title": "StaffGrant",
+      "description": "Email-bound authorization grant allowing Website Owner Ankita Swami or Admin Jamal Ahmed to activate privileged access.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "admin"
+          ]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "grantedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "email",
+        "displayName",
+        "role",
+        "active",
+        "grantedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StaffRole": {
+      "title": "StaffRole",
+      "description": "Verified UID role record for Website Owner (Ankita Swami) and Admin (Jamal Ahmed).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "owner",
+            "admin"
+          ]
+        },
+        "grantId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "grantId",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PrivilegedCardLore": {
+      "title": "PrivilegedCardLore",
+      "description": "Complete esoteric card information, symbolism, Ankita Swami commentary, and what each card resembles. Restricted exclusively to Website Owner Ankita Swami and Admin Jamal Ahmed.",
+      "type": "object",
+      "properties": {
+        "cardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "cardName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "completeInfo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000
+        },
+        "symbolism": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "ankitaCommentary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "resembles": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2500
+        },
+        "astrologicalCorrespondence": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "cardBackCipher": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "cardId",
+        "cardName",
+        "completeInfo",
+        "symbolism",
+        "ankitaCommentary",
+        "resembles",
+        "astrologicalCorrespondence",
+        "cardBackCipher",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ReadingPattern": {
+      "title": "ReadingPattern",
+      "description": "Master reading patterns, spread dynamics, and card resemblance signals restricted exclusively to Website Owner Ankita Swami and Admin Jamal Ahmed.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "spreadFocus": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "patternMechanism": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 3000
+        },
+        "cardSignals": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "resemblanceGuidance": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "category",
+        "spreadFocus",
+        "patternMechanism",
+        "cardSignals",
+        "resemblanceGuidance",
+        "updatedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private customer profile documents keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/readings/{readingId}": {
+      "schema": {
+        "$ref": "#/entities/ReadingEntry"
+      },
+      "description": "Private chronological tarot reading history entries per user."
+    },
+    "/users/{userId}/appointments/{appointmentId}": {
+      "schema": {
+        "$ref": "#/entities/AppointmentRecord"
+      },
+      "description": "Private 1-on-1 reading appointments booked by the user."
+    },
+    "/staff_grants/{grantId}": {
+      "schema": {
+        "$ref": "#/entities/StaffGrant"
+      },
+      "description": "Pre-authorized staff grants binding verified Google email addresses to owner or admin role."
+    },
+    "/staff_roles/{userId}": {
+      "schema": {
+        "$ref": "#/entities/StaffRole"
+      },
+      "description": "Verified UID role assignments for Website Owner Ankita Swami and Admin Jamal Ahmed."
+    },
+    "/privileged_card_lore/{cardId}": {
+      "schema": {
+        "$ref": "#/entities/PrivilegedCardLore"
+      },
+      "description": "Restricted complete card lore and what each card resembles; accessible solely to Ankita Swami and Jamal Ahmed."
+    },
+    "/reading_patterns/{patternId}": {
+      "schema": {
+        "$ref": "#/entities/ReadingPattern"
+      },
+      "description": "Restricted reading patterns and archetypal resemblance mechanics; accessible solely to Ankita Swami and Jamal Ahmed."
+    }
+  }
+}

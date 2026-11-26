@@ -35,14 +35,14 @@ export const DeckOverview: React.FC<DeckOverviewProps> = ({
     <div className="space-y-24 py-12 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto text-amber-50">
       {/* Toast Notice */}
       {addedNotice && (
-        <div className="fixed bottom-6 right-6 z-50 bg-amber-500 text-stone-950 px-6 py-3 rounded-full font-medium text-sm shadow-2xl flex items-center space-x-2 animate-bounce">
+        <div className="fixed bottom-6 right-6 z-50 bg-amber-500 text-stone-950 px-6 py-3 rounded-full font-medium text-sm shadow-2xl flex items-center space-x-2 animate-fadeIn">
           <Check className="w-5 h-5" />
           <span>{addedNotice}</span>
         </div>
       )}
 
       {/* SECTION 1: Product Showcase & Buy Selector */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
+      <section id="deck-showcase" className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start scroll-mt-24">
         {/* Gallery Visuals */}
         <div className="lg:col-span-6 space-y-6">
           <div className="relative aspect-[4/3] rounded-3xl overflow-hidden border border-amber-500/30 bg-stone-900 shadow-2xl group">

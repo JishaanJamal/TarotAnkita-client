@@ -1,24 +1,60 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Sliders, RefreshCw, Layers, Sparkles, Volume2, VolumeX, CheckCircle, AlertTriangle } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion } from 'motion/react';
+import { TAROT_CARDS } from '../data/tarotCards';
+import { TarotCardBack } from './TarotCardBack';
 
 interface ShuffleSimulatorProps {
   cardBackImage: string;
+  selectedThemeId: string;
 }
 
-export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImage }) => {
+export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({
+  cardBackImage,
+  selectedThemeId,
+}) => {
   const [shuffleMode, setShuffleMode] = useState<'ankita' | 'standard'>('ankita');
   const [shuffleAction, setShuffleAction] = useState<'idle' | 'riffle' | 'overhand' | 'fan'>('idle');
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [shuffleCount, setShuffleCount] = useState<number>(0);
 
-  // Play synthetic card shuffle sound effect using Web Audio API
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const actionTimerRef = useRef<number | null>(null);
+  const soundTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (actionTimerRef.current !== null) {
+        window.clearTimeout(actionTimerRef.current);
+      }
+      soundTimersRef.current.forEach((t) => window.clearTimeout(t));
+      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
+        audioCtxRef.current.close().catch(() => {});
+      }
+    };
+  }, []);
+
+  // Play synthetic card shuffle sound effect using shared Web Audio API context
   const playShuffleSound = () => {
     if (!soundEnabled) return;
     try {
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+
+      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const audioCtx = audioCtxRef.current;
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+
+      soundTimersRef.current.forEach((t) => window.clearTimeout(t));
+      soundTimersRef.current = [];
+
       for (let i = 0; i < 8; i++) {
-        setTimeout(() => {
+        const timerId = window.setTimeout(() => {
+          if (audioCtx.state === 'closed') return;
           const osc = audioCtx.createOscillator();
           const gain = audioCtx.createGain();
           osc.type = 'triangle';
@@ -30,17 +66,21 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
           osc.start();
           osc.stop(audioCtx.currentTime + 0.08);
         }, i * 60);
+        soundTimersRef.current.push(timerId);
       }
-    } catch (e) {
-      // Audio context fallbacks
+    } catch {
+      // Audio context fallback when unsupported or blocked
     }
   };
 
   const handleTriggerShuffle = (type: 'riffle' | 'overhand' | 'fan') => {
+    if (actionTimerRef.current !== null) {
+      window.clearTimeout(actionTimerRef.current);
+    }
     setShuffleAction(type);
     setShuffleCount((prev) => prev + 1);
     playShuffleSound();
-    setTimeout(() => setShuffleAction('idle'), 2200);
+    actionTimerRef.current = window.setTimeout(() => setShuffleAction('idle'), 2200);
   };
 
   return (
@@ -106,12 +146,12 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
           {/* Top Status */}
           <div className="flex justify-between items-center relative z-10 font-mono text-xs text-amber-400">
             <span className="flex items-center space-x-2">
-              <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
+              <Layers className="w-3.5 h-3.5 text-amber-400" />
               <span>
                 {shuffleMode === 'ankita' ? 'Air-Cushion Velvet Linen Stock' : 'Heavy Stiff Gloss Paper'}
               </span>
             </span>
-            <span>Shuffles Practiced: {shuffleCount}</span>
+            <span className="tabular-nums">Shuffles Practiced: {shuffleCount}</span>
           </div>
 
           {/* Animated Card Deck Fan/Riffle Area */}
@@ -120,6 +160,7 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
               <div className="relative w-full max-w-md h-full flex items-center justify-center">
                 {[...Array(11)].map((_, i) => {
                   const angle = (i - 5) * (shuffleMode === 'ankita' ? 12 : 6);
+                  const sampleCard = TAROT_CARDS[(i * 7 + shuffleCount) % TAROT_CARDS.length];
                   return (
                     <motion.div
                       key={i}
@@ -132,11 +173,10 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
                         background: 'linear-gradient(135deg, #1c1917, #0c0a09)',
                       }}
                     >
-                      <img
-                        src={cardBackImage}
-                        alt="Card Back"
-                        className="w-full h-full object-cover"
-                        referrerPolicy="no-referrer"
+                      <TarotCardBack
+                        card={sampleCard}
+                        themeId={selectedThemeId}
+                        themeTextureImage={cardBackImage}
                       />
                     </motion.div>
                   );
@@ -144,7 +184,6 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
               </div>
             ) : shuffleAction === 'riffle' ? (
               <div className="relative w-full max-w-md h-full flex items-center justify-center space-x-12">
-                {/* Left Deck Stack */}
                 <motion.div
                   animate={
                     shuffleMode === 'ankita'
@@ -154,10 +193,13 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
                   transition={{ duration: 1.2, repeat: 1 }}
                   className="relative w-28 h-44 rounded-xl border border-amber-500/40 shadow-2xl overflow-hidden"
                 >
-                  <img src={cardBackImage} alt="Left Half" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  <TarotCardBack
+                    card={TAROT_CARDS[shuffleCount % TAROT_CARDS.length]}
+                    themeId={selectedThemeId}
+                    themeTextureImage={cardBackImage}
+                  />
                 </motion.div>
 
-                {/* Right Deck Stack */}
                 <motion.div
                   animate={
                     shuffleMode === 'ankita'
@@ -167,7 +209,11 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
                   transition={{ duration: 1.2, repeat: 1 }}
                   className="relative w-28 h-44 rounded-xl border border-amber-500/40 shadow-2xl overflow-hidden"
                 >
-                  <img src={cardBackImage} alt="Right Half" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  <TarotCardBack
+                    card={TAROT_CARDS[(shuffleCount + 21) % TAROT_CARDS.length]}
+                    themeId={selectedThemeId}
+                    themeTextureImage={cardBackImage}
+                  />
                 </motion.div>
               </div>
             ) : shuffleAction === 'overhand' ? (
@@ -182,7 +228,11 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
                     transition={{ duration: 0.8, delay: i * 0.1 }}
                     className="absolute inset-0 rounded-xl border border-amber-500/40 shadow-lg overflow-hidden"
                   >
-                    <img src={cardBackImage} alt="Overhand Card" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    <TarotCardBack
+                      card={TAROT_CARDS[(i * 11 + shuffleCount) % TAROT_CARDS.length]}
+                      themeId={selectedThemeId}
+                      themeTextureImage={cardBackImage}
+                    />
                   </motion.div>
                 ))}
               </div>
@@ -198,7 +248,11 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({ cardBackImag
                       zIndex: 10 - i,
                     }}
                   >
-                    <img src={cardBackImage} alt="Stacked Deck" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    <TarotCardBack
+                      card={TAROT_CARDS[(i * 13 + shuffleCount) % TAROT_CARDS.length]}
+                      themeId={selectedThemeId}
+                      themeTextureImage={cardBackImage}
+                    />
                   </div>
                 ))}
                 <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap text-[11px] font-mono text-amber-300/80 bg-stone-900/90 px-3 py-1 rounded-full border border-amber-500/20 opacity-0 group-hover:opacity-100 transition-opacity">

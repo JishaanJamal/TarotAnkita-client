@@ -11,8 +11,8 @@ export interface TarotCard {
   keywords: string[];
   uprightMeaning: string;
   reversedMeaning: string;
-  symbolism: string;
-  ankitaCommentary: string;
+  symbolism?: string;
+  ankitaCommentary?: string;
   image: string;
 }
 
@@ -38,8 +38,22 @@ export interface DrawnCard {
   positionDescription: string;
 }
 
+export const READING_MOODS = [
+  'Seeking Clarity',
+  'Reflective',
+  'Anxious',
+  'Hopeful',
+  'Overwhelmed',
+  'Grateful',
+  'Grounded',
+  'Curious',
+] as const;
+
+export type ReadingMood = (typeof READING_MOODS)[number];
+
 export interface ReadingRequest {
   spreadType: SpreadType;
+  mood?: string;
   question?: string;
   drawnCards: {
     cardId: string;
@@ -70,11 +84,15 @@ export interface CartItem {
   quantity: number;
 }
 
+export type StaffRoleType = 'owner' | 'admin';
+
 export interface User {
   id: string;
   name: string;
   email: string;
   isLoggedIn: boolean;
+  emailVerified?: boolean;
+  role?: StaffRoleType | 'seeker';
   memberSince?: string;
 }
 
@@ -146,9 +164,48 @@ export interface ReadingHistoryEntry {
   timestamp: string; // ISO timestamp
   spreadType: SpreadType | 'daily';
   spreadName: string;
+  mood?: string;
   question?: string;
   drawnCards: ReadingHistoryCard[];
   readingResponse?: ReadingResponse;
   dailyInterpretation?: string;
 }
+
+export interface CardBackTheme {
+  id: string;
+  name: string;
+  subtitle: string;
+  description: string;
+  image: string;
+}
+
+export interface PrivilegedCardLore {
+  cardId: string;
+  cardName: string;
+  completeInfo: string;
+  symbolism: string;
+  ankitaCommentary: string;
+  resembles: string;
+  astrologicalCorrespondence: string;
+  cardBackCipher: string;
+}
+
+export interface ReadingPattern {
+  id: string;
+  title: string;
+  category: string;
+  spreadFocus: string;
+  patternMechanism: string;
+  cardSignals: string;
+  resemblanceGuidance: string;
+}
+
+export interface StaffGrant {
+  id: string;
+  email: string;
+  displayName: string;
+  role: StaffRoleType;
+  active: boolean;
+}
+
 

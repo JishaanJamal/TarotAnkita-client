@@ -1,28 +1,56 @@
-import React, { useState } from 'react';
-import { X, ShoppingBag, Plus, Minus, Trash2, CheckCircle, Truck, ShieldCheck, ArrowRight } from 'lucide-react';
-import { CartItem } from '../types';
+import React, { useState, useEffect } from 'react';
+import { X, ShoppingBag, Plus, Minus, Trash2, CheckCircle, ArrowRight } from 'lucide-react';
+import { CartItem, User } from '../types';
 
 interface CartDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   cartItems: CartItem[];
+  user: User | null;
   onUpdateQuantity: (editionId: string, delta: number) => void;
   onRemoveItem: (editionId: string) => void;
   onClearCart: () => void;
+}
+
+interface OrderConfirmation {
+  orderId: string;
+  customerName: string;
+  customerEmail: string;
+  total: number;
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
   onClose,
   cartItems,
+  user,
   onUpdateQuantity,
   onRemoveItem,
   onClearCart,
 }) => {
   const [giftNote, setGiftNote] = useState<string>('');
-  const [isCheckoutSubmitted, setIsCheckoutSubmitted] = useState<boolean>(false);
-  const [customerName, setCustomerName] = useState<string>('');
-  const [customerEmail, setCustomerEmail] = useState<string>('');
+  const [orderConfirmation, setOrderConfirmation] = useState<OrderConfirmation | null>(null);
+  const [customerName, setCustomerName] = useState<string>(user?.name || '');
+  const [customerEmail, setCustomerEmail] = useState<string>(user?.email || '');
+
+  useEffect(() => {
+    if (user?.isLoggedIn) {
+      setCustomerName((prev) => prev || user.name);
+      setCustomerEmail((prev) => prev || user.email);
+    }
+  }, [user?.isLoggedIn, user?.name, user?.email]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOrderConfirmation(null);
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -30,15 +58,36 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const shipping = subtotal >= 60 ? 0 : 8;
   const total = subtotal + shipping;
 
+  const handleCloseDrawer = () => {
+    setOrderConfirmation(null);
+    onClose();
+  };
+
   const handleCheckoutSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerName || !customerEmail) return;
-    setIsCheckoutSubmitted(true);
+    const trimmedName = customerName.trim();
+    const trimmedEmail = customerEmail.trim();
+    if (!trimmedName || !trimmedEmail || cartItems.length === 0) return;
+
+    setOrderConfirmation({
+      orderId: `ORD-${Date.now().toString().slice(-6)}`,
+      customerName: trimmedName,
+      customerEmail: trimmedEmail,
+      total,
+    });
+    setGiftNote('');
+    onClearCart();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-stone-950/80 backdrop-blur-sm flex justify-end">
-      <div className="w-full max-w-md bg-stone-900 border-l border-amber-500/20 h-full flex flex-col justify-between p-6 overflow-y-auto text-amber-50 shadow-2xl">
+    <div
+      onClick={handleCloseDrawer}
+      className="fixed inset-0 z-50 bg-stone-950/80 backdrop-blur-sm flex justify-end"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-md bg-stone-900 border-l border-amber-500/20 h-full flex flex-col justify-between p-6 overflow-y-auto text-amber-50 shadow-2xl"
+      >
         {/* Header */}
         <div>
           <div className="flex items-center justify-between pb-4 border-b border-amber-500/20">
@@ -47,15 +96,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <h3 className="font-serif text-lg font-medium text-amber-100">Your Shopping Bag</h3>
             </div>
             <button
-              onClick={onClose}
+              type="button"
+              onClick={handleCloseDrawer}
+              aria-label="Close shopping bag"
               className="p-1.5 rounded-full text-stone-400 hover:text-amber-200 bg-stone-950 border border-amber-500/20"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          {/* Items List or Checkout Form */}
-          {!isCheckoutSubmitted ? (
+          {/* Items List or Order Confirmation */}
+          {!orderConfirmation ? (
             <div className="space-y-6 pt-6">
               {cartItems.length === 0 ? (
                 <div className="text-center py-12 space-y-3 font-mono text-xs text-stone-400">
@@ -71,20 +122,26 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     >
                       <div className="space-y-1 max-w-[200px]">
                         <h4 className="font-serif text-sm font-medium text-amber-100">{item.edition.name}</h4>
-                        <span className="block font-mono text-xs text-amber-300">${item.edition.price} each</span>
+                        <span className="block font-mono text-xs text-amber-300 tabular-nums">${item.edition.price} each</span>
                       </div>
 
                       <div className="flex items-center space-x-3">
                         <div className="flex items-center space-x-2 bg-stone-900 p-1 rounded-full border border-amber-500/20">
                           <button
+                            type="button"
                             onClick={() => onUpdateQuantity(item.edition.id, -1)}
+                            aria-label={`Decrease ${item.edition.name} quantity`}
                             className="p-1 rounded-full text-stone-400 hover:text-amber-200"
                           >
                             <Minus className="w-3 h-3" />
                           </button>
-                          <span className="font-mono text-xs text-amber-100 w-4 text-center">{item.quantity}</span>
+                          <span className="font-mono text-xs text-amber-100 w-4 text-center tabular-nums">
+                            {item.quantity}
+                          </span>
                           <button
+                            type="button"
                             onClick={() => onUpdateQuantity(item.edition.id, 1)}
+                            aria-label={`Increase ${item.edition.name} quantity`}
                             className="p-1 rounded-full text-stone-400 hover:text-amber-200"
                           >
                             <Plus className="w-3 h-3" />
@@ -92,7 +149,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         </div>
 
                         <button
+                          type="button"
                           onClick={() => onRemoveItem(item.edition.id)}
+                          aria-label={`Remove ${item.edition.name}`}
                           className="p-1.5 text-stone-500 hover:text-rose-400"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -123,17 +182,17 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <div className="w-16 h-16 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto border border-emerald-500/30">
                 <CheckCircle className="w-8 h-8" />
               </div>
+              <span className="block font-mono text-[11px] text-amber-400 tabular-nums">
+                {orderConfirmation.orderId}
+              </span>
               <h3 className="font-serif text-2xl font-normal text-amber-100">Order Confirmed!</h3>
               <p className="text-xs text-stone-300 font-light leading-relaxed">
-                Thank you, <span className="text-amber-300 font-medium">{customerName}</span>! Your Ankita Swami Tarot Deck is being hand-wrapped in our magnetic keepsake box. A tracking link has been dispatched to <span className="text-amber-300">{customerEmail}</span>.
+                Thank you, <span className="text-amber-300 font-medium">{orderConfirmation.customerName}</span>! Your Ankita Swami Tarot Deck (${orderConfirmation.total}) is being hand-wrapped in our magnetic keepsake box. Confirmation details were prepared for <span className="text-amber-300">{orderConfirmation.customerEmail}</span>.
               </p>
               <button
-                onClick={() => {
-                  onClearCart();
-                  setIsCheckoutSubmitted(false);
-                  onClose();
-                }}
-                className="mt-4 px-6 py-2.5 rounded-full bg-amber-500 text-stone-950 font-medium text-xs font-mono uppercase"
+                type="button"
+                onClick={handleCloseDrawer}
+                className="mt-4 px-6 py-2.5 rounded-full bg-amber-500 text-stone-950 font-medium text-xs font-mono uppercase hover:brightness-110"
               >
                 Return to Shop
               </button>
@@ -142,20 +201,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         </div>
 
         {/* Footer & Checkout Form */}
-        {cartItems.length > 0 && !isCheckoutSubmitted && (
+        {cartItems.length > 0 && !orderConfirmation && (
           <div className="pt-6 border-t border-amber-500/20 space-y-4">
             <div className="space-y-1.5 text-xs font-mono">
               <div className="flex justify-between text-stone-300">
                 <span>Subtotal:</span>
-                <span>${subtotal}</span>
+                <span className="tabular-nums">${subtotal}</span>
               </div>
               <div className="flex justify-between text-stone-300">
                 <span>Estimated Shipping:</span>
-                <span>{shipping === 0 ? 'FREE' : `$${shipping}`}</span>
+                <span className="tabular-nums">{shipping === 0 ? 'FREE' : `$${shipping}`}</span>
               </div>
               <div className="flex justify-between font-bold text-amber-300 pt-2 border-t border-amber-500/10 text-sm">
                 <span>Total:</span>
-                <span>${total}</span>
+                <span className="tabular-nums">${total}</span>
               </div>
             </div>
 

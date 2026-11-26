@@ -1,6 +1,18 @@
 import React from 'react';
-import { Sparkles, ShoppingBag, BookOpen, Layers, Sliders, Moon, Compass, Globe, Calendar, User as UserIcon, UserCheck } from 'lucide-react';
-import { CartItem, User } from '../types';
+import {
+  Sparkles,
+  ShoppingBag,
+  BookOpen,
+  Layers,
+  Sliders,
+  Compass,
+  Globe,
+  Calendar,
+  User as UserIcon,
+  UserCheck,
+  ShieldCheck,
+} from 'lucide-react';
+import { CartItem, StaffRoleType, User } from '../types';
 
 interface HeaderProps {
   activeTab: string;
@@ -8,6 +20,7 @@ interface HeaderProps {
   cartItems: CartItem[];
   setIsCartOpen: (open: boolean) => void;
   user: User | null;
+  staffRole: StaffRoleType | null;
   setIsAuthModalOpen: (open: boolean) => void;
 }
 
@@ -17,6 +30,7 @@ export const Header: React.FC<HeaderProps> = ({
   cartItems,
   setIsCartOpen,
   user,
+  staffRole,
   setIsAuthModalOpen,
 }) => {
   const totalCartCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
@@ -28,6 +42,15 @@ export const Header: React.FC<HeaderProps> = ({
     { id: 'reading', label: 'Reading Room', icon: Compass },
     { id: 'oracle-chat', label: 'Google Search Oracle', icon: Globe },
     { id: 'appointment', label: 'Book Reading', icon: Calendar },
+    ...(staffRole === 'owner' || staffRole === 'admin'
+      ? [
+          {
+            id: 'vault',
+            label: staffRole === 'owner' ? 'Owner Vault' : 'Admin Vault',
+            icon: ShieldCheck,
+          },
+        ]
+      : []),
   ];
 
   return (

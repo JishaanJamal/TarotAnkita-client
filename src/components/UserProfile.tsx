@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   UserCheck,
   History,
@@ -17,27 +17,39 @@ import {
   Sun,
   Moon,
   X,
+  Palette,
+  ShieldCheck,
+  KeyRound,
 } from 'lucide-react';
-import { ReadingHistoryEntry, User } from '../types';
+import { ReadingHistoryEntry, StaffRoleType, User } from '../types';
+import { CARD_BACK_THEMES } from '../data/cardBackThemes';
 import { TarotCardArtwork } from './TarotCardArtwork';
 
 interface UserProfileProps {
   user: User | null;
+  staffRole: StaffRoleType | null;
   readingHistory: ReadingHistoryEntry[];
+  selectedThemeId: string;
+  onSelectTheme: (themeId: string) => void;
   onDeleteReading: (readingId: string) => void;
   onClearHistory: () => void;
   onNavigateTab: (tab: string) => void;
   onOpenAuth: () => void;
+  onClaimOwnerAccess?: () => Promise<{ claimed: boolean; message: string }>;
   onLogout: () => void;
 }
 
 export const UserProfile: React.FC<UserProfileProps> = ({
   user,
+  staffRole,
   readingHistory,
+  selectedThemeId,
+  onSelectTheme,
   onDeleteReading,
   onClearHistory,
   onNavigateTab,
   onOpenAuth,
+  onClaimOwnerAccess,
   onLogout,
 }) => {
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
@@ -48,6 +60,18 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   );
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [claimMessage, setClaimMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (readingHistory.length === 0) {
+      setExpandedId(null);
+      return;
+    }
+    setExpandedId((prev) => {
+      if (prev && readingHistory.some((r) => r.id === prev)) return prev;
+      return readingHistory[0].id;
+    });
+  }, [readingHistory]);
 
   const filteredReadings = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
@@ -58,9 +82,10 @@ export const UserProfile: React.FC<UserProfileProps> = ({
 
       if (!query) return true;
       const matchesSpread = entry.spreadName.toLowerCase().includes(query);
+      const matchesMood = (entry.mood || '').toLowerCase().includes(query);
       const matchesQuestion = (entry.question || '').toLowerCase().includes(query);
       const matchesCard = entry.drawnCards.some((c) => c.cardName.toLowerCase().includes(query));
-      return matchesSpread || matchesQuestion || matchesCard;
+      return matchesSpread || matchesMood || matchesQuestion || matchesCard;
     });
 
     return [...filtered].sort((a, b) => {
@@ -96,10 +121,10 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       : '';
 
     const text = `ANKITA SWAMI TAROT — ${entry.spreadName}\nDate: ${formatTimestamp(entry.timestamp)}${
-      entry.question ? `\nIntention: ${entry.question}` : ''
-    }\n\nDrawn Cards:\n${cardsList}${body}`;
+      entry.mood ? `\nMood: ${entry.mood}` : ''
+    }${entry.question ? `\nIntention: ${entry.question}` : ''}\n\nDrawn Cards:\n${cardsList}${body}`;
 
-    navigator.clipboard.writeText(text);
+    navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedId(entry.id);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -109,14 +134,21 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       {/* Profile Header Card */}
       <section className="rounded-3xl bg-stone-900/80 border border-amber-500/25 p-6 sm:p-8 shadow-xl">
         {user?.isLoggedIn ? (
+          <>
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex items-start sm:items-center gap-4">
               <div className="w-16 h-16 rounded-full bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
                 <UserCheck className="w-8 h-8 text-amber-300" />
               </div>
               <div className="space-y-1">
-                <div className="flex items-center gap-2 text-xs font-mono text-amber-400">
-                  <span>Seeker Profile</span>
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-amber-400">
+                  <span>
+                    {staffRole === 'owner'
+                      ? 'Website Owner · Ankita Swami'
+                      : staffRole === 'admin'
+                      ? 'Admin · Jamal Ahmed'
+                      : 'Seeker Profile'}
+                  </span>
                   <span aria-hidden="true" className="text-stone-600">·</span>
                   <span>Member since {user.memberSince || '2026'}</span>
                 </div>
@@ -127,8 +159,8 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               </div>
             </div>
 
-            {/* Summary Metrics + Logout */}
-            <div className="flex flex-wrap items-center gap-6">
+            {/* Summary Metrics + Vault / Logout */}
+            <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-6 text-left">
                 <div>
                   <span className="block font-serif text-2xl text-amber-200 tabular-nums">
@@ -152,6 +184,35 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                 </div>
               </div>
 
+              {(staffRole === 'owner' || staffRole === 'admin') ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab('vault')}
+                  className="px-4 py-2 rounded-full bg-amber-500 text-stone-950 font-mono font-semibold text-xs flex items-center gap-1.5 hover:brightness-110 whitespace-nowrap shrink-0"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{staffRole === 'owner' ? 'Owner Vault' : 'Admin Vault'}</span>
+                </button>
+              ) : (
+                onClaimOwnerAccess && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const res = await onClaimOwnerAccess();
+                        setClaimMessage(res.message);
+                      } catch {
+                        setClaimMessage('Your verified Google email is not currently registered for Website Owner access.');
+                      }
+                    }}
+                    className="px-4 py-2 rounded-full bg-stone-950 border border-amber-500/30 text-amber-200 hover:bg-stone-800 font-mono text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Verify Owner Access</span>
+                  </button>
+                )
+              )}
+
               <button
                 type="button"
                 onClick={onLogout}
@@ -162,6 +223,12 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               </button>
             </div>
           </div>
+          {claimMessage && (
+            <div className="mt-4 p-3 rounded-xl bg-stone-950 border border-amber-500/30 text-xs font-mono text-amber-200">
+              {claimMessage}
+            </div>
+          )}
+          </>
         ) : (
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="space-y-1 text-center sm:text-left">
@@ -180,6 +247,77 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             </button>
           </div>
         )}
+      </section>
+
+      {/* Theme Settings Section */}
+      <section aria-labelledby="theme-settings-heading" className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2 text-xs font-mono text-amber-400 uppercase tracking-widest">
+              <Palette className="w-3.5 h-3.5" />
+              <span>Deck Customization</span>
+            </div>
+            <h2 id="theme-settings-heading" className="font-serif text-3xl font-normal text-amber-100">
+              Theme Settings
+            </h2>
+            <p className="text-xs sm:text-sm text-stone-300 font-light">
+              Choose your preferred card back pattern for the Daily Card widget, Reading Room, Card Library, and Shuffle Simulator.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {CARD_BACK_THEMES.map((theme) => {
+            const isSelected = selectedThemeId === theme.id;
+            return (
+              <button
+                type="button"
+                key={theme.id}
+                onClick={() => onSelectTheme(theme.id)}
+                aria-pressed={isSelected}
+                className={`group rounded-2xl p-4 text-left transition-all flex flex-col justify-between space-y-4 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  isSelected
+                    ? 'bg-stone-900 border-amber-400 shadow-lg shadow-amber-500/10'
+                    : 'bg-stone-900/65 border-amber-500/20 hover:border-amber-400/60 hover:-translate-y-0.5'
+                }`}
+              >
+                <div className="space-y-3 w-full">
+                  <div className="relative aspect-[3/4] w-full rounded-xl overflow-hidden border border-amber-500/30 bg-stone-950">
+                    <img
+                      src={theme.image}
+                      alt={`${theme.name} card back pattern`}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <span className="text-[11px] font-mono text-amber-400/90 block">
+                      {theme.subtitle}
+                    </span>
+                    <h3 className="font-serif text-lg font-medium text-amber-100">
+                      {theme.name}
+                    </h3>
+                    <p className="text-xs text-stone-300 font-light leading-relaxed">
+                      {theme.description}
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className={`w-full py-2 px-3 rounded-lg text-xs font-mono flex items-center justify-center gap-1.5 border ${
+                    isSelected
+                      ? 'bg-amber-500 text-stone-950 border-amber-400 font-semibold'
+                      : 'bg-stone-950 text-amber-200 border-amber-500/20 group-hover:border-amber-400/50'
+                  }`}
+                >
+                  {isSelected && <Check className="w-3.5 h-3.5" />}
+                  <span>{isSelected ? 'Active Pattern' : 'Select Pattern'}</span>
+                </div>
+              </button>
+            );
+          })}
+        </div>
       </section>
 
       {/* Reading History Section */}
@@ -368,6 +506,12 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                         <span>
                           {entry.drawnCards.length} {entry.drawnCards.length === 1 ? 'Card' : 'Cards'}
                         </span>
+                        {entry.mood && (
+                          <>
+                            <span aria-hidden="true" className="text-stone-600">·</span>
+                            <span className="text-amber-200">Mood: {entry.mood}</span>
+                          </>
+                        )}
                         {entry.readingResponse && (
                           <>
                             <span aria-hidden="true" className="text-stone-600">·</span>

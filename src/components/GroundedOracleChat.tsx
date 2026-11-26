@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, Send, Sparkles, ExternalLink, Bot, User as UserIcon, RefreshCw, BookOpen, Globe, AlertCircle } from 'lucide-react';
-import { ChatMessage, SearchCitation } from '../types';
+import { Send, Sparkles, ExternalLink, User as UserIcon, RefreshCw, Globe, AlertCircle } from 'lucide-react';
+import { ChatMessage } from '../types';
+import { isSafeExternalUrl } from '../utils/tarotStorage';
 
 export const GroundedOracleChat: React.FC = () => {
   const [messages, setMessages] = useState<ChatMessage[]>([
@@ -156,25 +157,27 @@ export const GroundedOracleChat: React.FC = () => {
                   <p className="whitespace-pre-line font-light">{msg.text}</p>
 
                   {/* Citations & Web Sources */}
-                  {msg.citations && msg.citations.length > 0 && (
+                  {msg.citations && msg.citations.filter((c) => isSafeExternalUrl(c.url)).length > 0 && (
                     <div className="pt-2 border-t border-amber-500/10 space-y-1.5">
                       <span className="block font-mono text-[10px] uppercase text-amber-400 tracking-wider flex items-center space-x-1">
                         <Globe className="w-3 h-3 text-amber-400" />
                         <span>Verified Google Search Sources:</span>
                       </span>
                       <div className="flex flex-wrap gap-1.5">
-                        {msg.citations.map((cite, i) => (
-                          <a
-                            key={i}
-                            href={cite.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md bg-stone-900 border border-amber-500/30 text-amber-300 hover:text-amber-100 text-[10px] font-mono transition-colors"
-                          >
-                            <span className="truncate max-w-[180px]">{cite.title}</span>
-                            <ExternalLink className="w-3 h-3 text-amber-400 shrink-0" />
-                          </a>
-                        ))}
+                        {msg.citations
+                          .filter((cite) => isSafeExternalUrl(cite.url))
+                          .map((cite, i) => (
+                            <a
+                              key={i}
+                              href={cite.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center space-x-1 px-2.5 py-1 rounded-md bg-stone-900 border border-amber-500/30 text-amber-300 hover:text-amber-100 text-[10px] font-mono transition-colors"
+                            >
+                              <span className="truncate max-w-[180px]">{cite.title}</span>
+                              <ExternalLink className="w-3 h-3 text-amber-400 shrink-0" />
+                            </a>
+                          ))}
                       </div>
                     </div>
                   )}
@@ -195,7 +198,7 @@ export const GroundedOracleChat: React.FC = () => {
                 <RefreshCw className="w-4 h-4 text-amber-300 animate-spin" />
               </div>
               <div className="p-4 rounded-2xl bg-stone-950 border border-amber-500/20 text-xs font-mono text-amber-300 flex items-center space-x-2">
-                <Globe className="w-4 h-4 text-amber-400 animate-pulse" />
+                <Globe className="w-4 h-4 text-amber-400" />
                 <span>Searching Google web index for verified information...</span>
               </div>
             </div>

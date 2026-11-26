@@ -1,10 +1,13 @@
-import React, { useState } from 'react';
-import { Calendar, Clock, Video, CheckCircle, Sparkles, User, Mail, Phone, Lock, ChevronRight, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Calendar, Clock, Video, CheckCircle, Sparkles, Phone, Lock, ChevronRight, AlertCircle } from 'lucide-react';
 import { AppointmentService, Appointment, User as UserType } from '../types';
+import { getLocalDateKey } from '../utils/tarotStorage';
 
 interface AppointmentBookingProps {
   user: UserType | null;
   onRequireLogin: (reason: string) => void;
+  appointments?: Appointment[];
+  onBookAppointment?: (appointment: Appointment) => void;
 }
 
 const SERVICES: AppointmentService[] = [
@@ -40,10 +43,16 @@ const TIME_SLOTS = [
   '08:00 PM EST',
 ];
 
-export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({ user, onRequireLogin }) => {
+export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({
+  user,
+  onRequireLogin,
+  appointments = [],
+  onBookAppointment,
+}) => {
+  const todayKey = getLocalDateKey();
   const [selectedService, setSelectedService] = useState<AppointmentService>(SERVICES[1]);
   const [selectedDate, setSelectedDate] = useState<string>(
-    new Date(Date.now() + 86400000 * 2).toISOString().split('T')[0]
+    getLocalDateKey(new Date(Date.now() + 86400000 * 2))
   );
   const [selectedTime, setSelectedTime] = useState<string>(TIME_SLOTS[2]);
 
@@ -51,14 +60,35 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({ user, on
   const [customerEmail, setCustomerEmail] = useState<string>(user?.email || '');
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [formError, setFormError] = useState<string | null>(null);
 
   const [confirmedAppointment, setConfirmedAppointment] = useState<Appointment | null>(null);
 
+  useEffect(() => {
+    if (user?.isLoggedIn) {
+      setCustomerName((prev) => prev || user.name);
+      setCustomerEmail((prev) => prev || user.email);
+    }
+  }, [user?.isLoggedIn, user?.name, user?.email]);
+
   const handleBookingSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
 
     if (!user || !user.isLoggedIn) {
       onRequireLogin('Please log in or register to finalize your reading appointment booking.');
+      return;
+    }
+
+    if (!selectedDate || selectedDate < todayKey) {
+      setFormError('Please select today or a future date for your reading session.');
+      return;
+    }
+
+    const trimmedName = customerName.trim() || user.name;
+    const trimmedEmail = customerEmail.trim() || user.email;
+    if (!trimmedName || !trimmedEmail) {
+      setFormError('Please provide your name and email address.');
       return;
     }
 
@@ -70,14 +100,17 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({ user, on
       price: selectedService.price,
       date: selectedDate,
       timeSlot: selectedTime,
-      customerName: customerName || user.name,
-      customerEmail: customerEmail || user.email,
-      customerPhone,
-      notes,
+      customerName: trimmedName,
+      customerEmail: trimmedEmail,
+      customerPhone: customerPhone.trim(),
+      notes: notes.trim() || undefined,
       status: 'confirmed',
       createdAt: new Date().toISOString(),
     };
 
+    if (onBookAppointment) {
+      onBookAppointment(newAppt);
+    }
     setConfirmedAppointment(newAppt);
   };
 
@@ -153,7 +186,7 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({ user, on
               <input
                 type="date"
                 required
-                min={new Date().toISOString().split('T')[0]}
+                min={todayKey}
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 className="w-full px-4 py-3 rounded-2xl bg-stone-950 border border-amber-500/30 text-amber-100 font-mono text-xs focus:outline-none focus:border-amber-400"
@@ -250,6 +283,13 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({ user, on
 
           {/* Submit Button */}
           <div className="flex flex-col items-center justify-center space-y-3 pt-2">
+            {formError && (
+              <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/30 text-rose-200 text-xs font-mono flex items-center space-x-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{formError}</span>
+              </div>
+            )}
+
             <button
               type="submit"
               className="px-10 py-4 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-xs tracking-widest uppercase shadow-xl shadow-amber-500/20 hover:brightness-110 active:scale-95 transition-all flex items-center space-x-2"
@@ -318,6 +358,38 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({ user, on
             Book Another Appointment
           </button>
         </div>
+      )}
+
+      {/* Saved Reservations List */}
+      {appointments.length > 0 && (
+        <section className="rounded-3xl bg-stone-900/75 border border-amber-500/20 p-6 sm:p-8 space-y-4">
+          <div className="space-y-1">
+            <span className="text-xs font-mono text-amber-400 uppercase tracking-widest block">
+              Saved Reservations
+            </span>
+            <h3 className="font-serif text-2xl font-normal text-amber-100">
+              Your Scheduled Sessions
+            </h3>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {appointments.map((apt) => (
+              <div
+                key={apt.id}
+                className="p-4 rounded-2xl bg-stone-950/80 border border-amber-500/20 space-y-1.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2 font-mono text-[11px] text-amber-400">
+                  <span className="tabular-nums">{apt.date} · {apt.timeSlot}</span>
+                  <span className="text-emerald-400 capitalize">{apt.status}</span>
+                </div>
+                <h4 className="font-serif text-base text-amber-100">{apt.serviceName}</h4>
+                <p className="text-stone-400 font-light">
+                  Booked for {apt.customerName} ({apt.customerEmail})
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

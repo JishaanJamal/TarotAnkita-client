@@ -11,8 +11,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['New Beginnings', 'Innocence', 'Spontaneity', 'Faith', 'Pure Potential'],
     uprightMeaning: 'Stepping into the unknown with an open heart. Trusting the universe and embarking on a soul journey.',
     reversedMeaning: 'Recklessness, fear of taking a leap of faith, hesitation, or uncalculated risks.',
-    symbolism: 'The white rose symbolizes spiritual purity, the cliff represents the threshold of adventure, and the loyal white dog represents inner protection and intuition.',
-    ankitaCommentary: 'When the Fool appears, smile! Your higher self is inviting you to release past conditioning and trust the journey ahead. The card stock of this deck glides effortlessly as you shuffle, mirroring the fluid grace of the Fool.',
     image: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -24,8 +22,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Manifestation', 'Resourcefulness', 'Willpower', 'Skill', 'Focus'],
     uprightMeaning: 'You possess all the tools and elements needed to turn vision into tangible reality. Divine focus.',
     reversedMeaning: 'Unfocused energy, untapped potential, illusion, or self-doubt delaying manifestation.',
-    symbolism: 'The infinity symbol above the head represents boundless mind; the four tools on the altar embody the four elemental forces.',
-    ankitaCommentary: 'You are the alchemist of your life. Every time you hold these velvet-coated 350 GSM cards, feel the grounding weight of your own creative power.',
     image: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -37,8 +33,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Intuition', 'Sacred Knowledge', 'Divine Feminine', 'Subconscious', 'Mystery'],
     uprightMeaning: 'Listen to the quiet voice within. Deep intuitive wisdom is revealing hidden truths and spiritual alignment.',
     reversedMeaning: 'Ignoring your gut instincts, surface-level distraction, secrets, or disconnection from inner knowing.',
-    symbolism: 'The crescent moon at her feet and the veil of pomegranates mask the sacred mysteries reserved for quiet contemplation.',
-    ankitaCommentary: 'The High Priestess is the soul of this tarot deck. Turn inward, breathe, and let the cards speak to what your soul already knows.',
     image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -50,8 +44,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Abundance', 'Fertility', 'Nurturing', 'Nature', 'Sensuality'],
     uprightMeaning: 'Radiant creation, comfort, artistic expression, and welcoming rich rewards into your life.',
     reversedMeaning: 'Creative block, self-neglect, smothering behavior, or disharmony with natural rhythms.',
-    symbolism: 'The crown of twelve stars connects her to the zodiac cycle while golden wheat fields celebrate physical harvest.',
-    ankitaCommentary: 'Allow yourself to receive luxury and softness. This card calls for celebrating bodily wisdom and abundance.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -63,8 +55,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Structure', 'Authority', 'Stability', 'Leadership', 'Foundations'],
     uprightMeaning: 'Setting clear boundaries, organizing your divine purpose, and taking disciplined ownership.',
     reversedMeaning: 'Rigidity, lack of discipline, chaotic boundaries, or power struggles.',
-    symbolism: 'The stone throne carved with ram heads signifies Aries courage and firm, unchanging leadership.',
-    ankitaCommentary: 'Structure builds freedom. When shuffling, notice how the crisp 350 GSM card edges maintain structural integrity reading after reading.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -76,8 +66,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Tradition', 'Spiritual Guidance', 'Wisdom', 'Belief Systems', 'Mentorship'],
     uprightMeaning: 'Honor timeless truths, seek sacred lineage, and align with higher spiritual teachings.',
     reversedMeaning: 'Dogma, strict conformity, or breaking away from outdated institutional traditions to find personal truth.',
-    symbolism: 'Crossing golden keys symbolize unlocking esoteric wisdom through dedicated study and mentorship.',
-    ankitaCommentary: 'The Hierophant reminds us that tarot is a bridge between ancient symbolic language and modern self-discovery.',
     image: 'https://images.unsplash.com/photo-1514533450685-4493e01d1fdc?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -89,8 +77,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Harmonious Union', 'Alignment', 'Choices', 'Core Values', 'Partnership'],
     uprightMeaning: 'Deep spiritual alignment, heart-centered choices, and sacred partnership with yourself or another.',
     reversedMeaning: 'Misalignment of values, internal conflict, codependency, or strained connections.',
-    symbolism: 'Archangel Raphael blesses the union under the radiant sun, uniting mind, heart, and divine will.',
-    ankitaCommentary: 'Every relationship reflects an internal dynamic. The Lovers encourage choosing truth over temporary comfort.',
     image: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -102,8 +88,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Willpower', 'Victory', 'Focused Drive', 'Overcoming Obstacles', 'Mastery'],
     uprightMeaning: 'Channeling dual energies with poise to achieve inevitable victory through willpower.',
     reversedMeaning: 'Loss of momentum, feeling pulled in opposite directions, or aggressive force without directional clarity.',
-    symbolism: 'Black and white sphinxes represent opposing desires guided solely by the charioteer’s mental mastery.',
-    ankitaCommentary: 'You are in the driver seat. Harness both light and dark aspects of your energy to surge forward smoothly.',
     image: 'https://images.unsplash.com/photo-1533158307587-828f0a76ef46?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -115,8 +99,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Gentle Courage', 'Patience', 'Compassion', 'Inner Fortitude', 'Resilience'],
     uprightMeaning: 'Subduing inner chaos not through force, but through quiet confidence, love, and emotional endurance.',
     reversedMeaning: 'Self-doubt, raw frustration, forgetting your inner resilience, or reactive anger.',
-    symbolism: 'A maiden gently caressing the jaw of a lion demonstrates that soft compassion conquers wild instinct.',
-    ankitaCommentary: 'True strength is quiet. It is the serene patience that lets you handle life’s friction with graceful poise.',
     image: 'https://images.unsplash.com/photo-1546182990-dffeafbe841d?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -128,8 +110,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Soul Searching', 'Solitude', 'Inner Light', 'Introspection', 'Guidance'],
     uprightMeaning: 'Stepping back from external noise to illuminate your own inner path with quiet contemplative wisdom.',
     reversedMeaning: 'Isolation, loneliness, refusing to listen to inner wisdom, or over-analyzing in solitude.',
-    symbolism: 'The six-pointed star inside the lantern shines as a beacon of truth atop the mountain of self-realization.',
-    ankitaCommentary: 'Silence is a sanctuary. In quiet solitude, your spirit speaks clearly. Use tarot as your personal lantern.',
     image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -141,8 +121,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Cycles of Life', 'Destiny', 'Karmic Turning', 'Opportunity', 'Inevitable Shift'],
     uprightMeaning: 'Embracing the natural ebb and flow of fortune. Synchronicities and positive shifts are turning in your favor.',
     reversedMeaning: 'Resistance to change, bad timing, feeling trapped in repeating cycles, or temporary setbacks.',
-    symbolism: 'Hebrew letters YHVH interlock with alchemical symbols on the rotating wheel of universal law.',
-    ankitaCommentary: 'Nothing stays static. As you shuffle this deck, feel the rhythmic rotation of fate aligning with your growth.',
     image: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -154,8 +132,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Clarity', 'Truth', 'Karma', 'Cause & Effect', 'Fairness'],
     uprightMeaning: 'Clear decisions made with integrity and total honesty. Karma bringing balanced equilibrium.',
     reversedMeaning: 'Dishonesty, avoiding responsibility, unfair situations, or internal bias blurring vision.',
-    symbolism: 'Balanced scales test weightless truth while the double-edged sword cuts away illusion.',
-    ankitaCommentary: 'Justice calls for self-honesty. Be clear about what you sow, for the harvest always reflects the seed.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -167,8 +143,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Surrender', 'New Perspective', 'Pause', 'Releasing Control', 'Enlightenment'],
     uprightMeaning: 'Gently suspending action to view circumstances from a completely transformed angle. Yielding to divine timing.',
     reversedMeaning: 'Stagnation, resisting necessary pause, stubbornness, or feeling martyred without cause.',
-    symbolism: 'The halo around the inverted head indicates spiritual illumination obtained through voluntary surrender.',
-    ankitaCommentary: 'Sometimes doing nothing is the most profound action. Pause, breathe, and let clarity emerge naturally.',
     image: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -180,8 +154,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Transformation', 'Rebirth', 'Ending & Beginnings', 'Transition', 'Releasing Old Patterns'],
     uprightMeaning: 'The graceful closing of an outdated chapter to clear fertile ground for powerful new rebirth.',
     reversedMeaning: 'Resisting inevitable transformation, holding onto dead roots, or fear of letting go.',
-    symbolism: 'The golden sun rising between distant twin towers promises rebirth beyond every symbolic ending.',
-    ankitaCommentary: 'Do not fear Death in tarot! It is the divine broom clearing away what no longer serves your growth.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -193,8 +165,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Alchemy', 'Balance', 'Patience', 'Moderate Flow', 'Harmonization'],
     uprightMeaning: 'Blending opposites in graceful harmony. Infinite patience, internal calm, and spiritual moderation.',
     reversedMeaning: 'Imbalance, extremity, rushing outcomes, or inner discord from overconsumption.',
-    symbolism: 'An angel pouring water between two chalices without spilling a drop shows perfect energetic calibration.',
-    ankitaCommentary: 'Temperance is the fluid secret of life. Notice how the linen finish of these cards glides smoothly without catching.',
     image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -206,8 +176,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Shadow Work', 'Attachments', 'Illusion of Restraint', 'Unhealthy Patterns', 'Awareness'],
     uprightMeaning: 'Recognizing subconscious traps, vices, or negative self-beliefs that limit your personal freedom.',
     reversedMeaning: 'Breaking free from codependency, shedding toxic habits, and reclaiming personal agency.',
-    symbolism: 'Loose chains around the necks of figures show that bondage is merely an illusion maintained by choice.',
-    ankitaCommentary: 'The moment you shine light on a shadow habit, its power dissolves. Reclaim your sovereignty.',
     image: 'https://images.unsplash.com/photo-1514533450685-4493e01d1fdc?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -219,8 +187,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Sudden Awakening', 'Breakthrough', 'Truth Revealed', 'Disruption', 'Liberation'],
     uprightMeaning: 'A sudden lightning strike of truth that shatters false structures to build on authentic bedrock.',
     reversedMeaning: 'Avoiding necessary upheaval, delaying a breakthrough, or gradual dismantling of false security.',
-    symbolism: 'Lightning strikes the crown of the physical tower, releasing souls trapped in artificial towers of pride.',
-    ankitaCommentary: 'When the Tower falls, truth remains. What collapses was only holding back your authentic evolution.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -232,8 +198,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Hope', 'Inspiration', 'Renewal', 'Healing', 'Serenity'],
     uprightMeaning: 'Peaceful hope, spiritual blessing, deep emotional healing, and faith restored after the storm.',
     reversedMeaning: 'Temporary despair, feeling disconnected from inspiration, or cynicism hindering faith.',
-    symbolism: 'The maiden pours living water onto land and stream, nourishing both physical mind and spiritual soul.',
-    ankitaCommentary: 'The Star is the serene bath of the soul. Keep your eyes on the celestial guidance within you.',
     image: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -245,8 +209,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Dreams', 'Illusion', 'Subconscious Realm', 'Intuition', 'Uncertainty'],
     uprightMeaning: 'Navigating shadows and dream realm insights. Trusting intuition even when logic cannot see the full path.',
     reversedMeaning: 'Dispelling confusion, release of anxiety, clear truth surfacing, or decoding vivid dreams.',
-    symbolism: 'The crayfish emerging from the deep pool represents subconscious memories rising toward conscious illumination.',
-    ankitaCommentary: 'Embrace the twilight. You do not need daylight to navigate when your inner compass is steady.',
     image: 'https://images.unsplash.com/photo-1532693322450-2cb5c511067d?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -258,8 +220,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Radiant Joy', 'Vitality', 'Success', 'Clarity', 'Celebration'],
     uprightMeaning: 'Pure warmth, vibrant energy, childlike joy, success, and open transparency in all endeavors.',
     reversedMeaning: 'Mild shadow over joy, temporary delay in gratification, or needing to reclaim inner spark.',
-    symbolism: 'A joyful child riding a white horse under a radiant sun holding a scarlet banner of triumph.',
-    ankitaCommentary: 'The Sun shines on everyone! Bask in your own vitality and share your warmth generously with others.',
     image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -271,8 +231,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Soul Awakening', 'Higher Calling', 'Absolution', 'Self-Evaluation', 'Rebirth'],
     uprightMeaning: 'Hearing the trumpet call of your higher self. Forgiving the past and stepping into your true soul purpose.',
     reversedMeaning: 'Self-criticism, ignoring a deep calling, harboring guilt, or harsh self-judgment.',
-    symbolism: 'Figures rising with open arms from tombs embody the awakening of higher consciousness into divine light.',
-    ankitaCommentary: 'Your past was practice, not a life sentence. Step up into the higher vibration waiting for you.',
     image: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -284,8 +242,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Wholeness', 'Completion', 'Fulfillment', 'Harmonious Integration', 'Triumph'],
     uprightMeaning: 'The triumphant close of a major spiritual cycle. Wholeness, global harmony, and integration.',
     reversedMeaning: 'Incomplete closure, delayed final milestone, or holding back at the finish line.',
-    symbolism: 'The laurel wreath encircles the dancing figure, surrounded by the four fixed signs of spiritual mastery.',
-    ankitaCommentary: 'Congratulations on completing this cycle. You have integrated every lesson into wisdom.',
     image: 'https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=600&q=80',
   },
 
@@ -300,8 +256,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Spark of Passion', 'Inspiration', 'Creative Energy', 'Breakthrough'],
     uprightMeaning: 'A surge of creative fire, divine passion, and new energetic ventures eager to burst forth.',
     reversedMeaning: 'Lack of energy, creative delay, ungrounded enthusiasm, or feeling passionless.',
-    symbolism: 'A hand reaching from clouds holding a sprouting wand adorned with golden leaves.',
-    ankitaCommentary: 'Feel the spark! Grab the wand and channel this fiery motivation immediately into action.',
     image: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -314,8 +268,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Future Planning', 'Personal Power', 'Making Decisions', 'Discovery'],
     uprightMeaning: 'Holding the globe in your hands, contemplating future horizons and ambitious long-term plans.',
     reversedMeaning: 'Fear of the unknown, hesitation in leaving safety zones, or misaligned priorities.',
-    symbolism: 'A figure standing atop castle battlements holding a terrestrial globe and gazing across distant waters.',
-    ankitaCommentary: 'The world is in your hands. Do not let comfortable surroundings limit your global potential.',
     image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -328,8 +280,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Expansion', 'Looking Ahead', 'Opportunities', 'Horizon', 'Growth'],
     uprightMeaning: 'Your ships are coming in. Long-term strategy is bearing fruit as horizons expand.',
     reversedMeaning: 'Delays in progress, unexpected obstacles across distance, or fear of expansion.',
-    symbolism: 'A figure gazing out across glowing sea horizons watching merchant ships navigate golden waters.',
-    ankitaCommentary: 'Expand your vision beyond immediate horizons. You are built for far greater journeys.',
     image: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -342,8 +292,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Homecoming', 'Celebration', 'Harmony', 'Gathering', 'Solid Milestone'],
     uprightMeaning: 'Joyous celebration, foundational stability, welcoming community, and rewarding milestones.',
     reversedMeaning: 'Inner family tension, cancelled gatherings, feeling unwelcome, or temporary instability.',
-    symbolism: 'A floral canopy suspended between four grounded wands welcoming dancers into a festive courtyard.',
-    ankitaCommentary: 'Pause to celebrate how far you have come! Anchor this joyful memory into your energy field.',
     image: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -356,8 +304,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Friendly Competition', 'Conflict', 'Brainstorming', 'Clashing Ideas'],
     uprightMeaning: 'Dynamic clash of creative energies, competitive drive, or working through constructive friction.',
     reversedMeaning: 'Avoiding conflict, resolving arguments, internal chaos, or unhelpful competition.',
-    symbolism: 'Five youths brandishing wooden staves in mock combat, testing each other’s strength and dexterity.',
-    ankitaCommentary: 'Conflict can sharpen focus if held with respect. Turn clashing ideas into a creative leap forward.',
     image: 'https://images.unsplash.com/photo-1546182990-dffeafbe841d?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -370,8 +316,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Victory', 'Public Recognition', 'Triumph', 'Acclaim', 'Confidence'],
     uprightMeaning: 'Public success, well-deserved recognition, and riding high on a wave of accomplishment.',
     reversedMeaning: 'Ego inflation, fear of public exposure, delayed recognition, or fall from favor.',
-    symbolism: 'A rider crowned with a laurel wreath riding through cheering crowds holding a ribboned wand.',
-    ankitaCommentary: 'Accept applause with humility and grace. Let your light inspire others to claim their own victory.',
     image: 'https://images.unsplash.com/photo-1533158307587-828f0a76ef46?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -384,8 +328,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Standing Your Ground', 'Defending Beliefs', 'Perseverance', 'Courage'],
     uprightMeaning: 'Holding high ground against opposition. Defending your boundaries and staying firm in your values.',
     reversedMeaning: 'Feeling overwhelmed, giving up the fight, exhaustion, or compromising core values.',
-    symbolism: 'A figure standing on higher terrain fending off six rising wands from below with determination.',
-    ankitaCommentary: 'When you stand in truth, high ground is yours. Stand strong; your boundaries are sacred.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -398,8 +340,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Swift Action', 'Movement', 'Rapid Communication', 'Alignment'],
     uprightMeaning: 'High momentum! Messages, breakthroughs, and travels accelerating at rapid speed.',
     reversedMeaning: 'Miscommunication, delays, chaotic speed, or feeling overwhelmed by sudden events.',
-    symbolism: 'Eight wands flying swiftly through clear blue skies, pointing toward grounded fulfillment.',
-    ankitaCommentary: 'When energy moves fast, stay centered! Just like our smooth-glide card stock, ride the momentum with ease.',
     image: 'https://images.unsplash.com/photo-1533158307587-828f0a76ef46?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -412,8 +352,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Resilience', 'Grit', 'Final Stretch', 'Guard', 'Inner Stamina'],
     uprightMeaning: 'Battle-tested stamina. Standing vigilant for one last push before complete victory.',
     reversedMeaning: 'Paranoia, defensive burnout, refusing help, or giving up right before the finish line.',
-    symbolism: 'A bandaged figure leaning on a staff with eight standing wands forming a defensive wall behind.',
-    ankitaCommentary: 'You are so close! Rest your body if needed, but do not surrender your vision on the home stretch.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -426,8 +364,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Burden', 'Overcommitment', 'Heavy Responsibility', 'Delegation Needed'],
     uprightMeaning: 'Carrying too much weight on your shoulders. It is time to delegate or release extra burdens.',
     reversedMeaning: 'Releasing heavy burdens, collapse from exhaustion, or learning to say no.',
-    symbolism: 'A figure bent under the heavy weight of ten bundled wands walking toward a distant sanctuary.',
-    ankitaCommentary: 'You do not have to carry the whole world alone. Put down what is not yours to carry.',
     image: 'https://images.unsplash.com/photo-1514533450685-4493e01d1fdc?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -440,8 +376,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Free Spirit', 'Enthusiasm', 'Creative Spark', 'Exploration', 'New Idea'],
     uprightMeaning: 'An eager messenger bringing inspiring news, passionate curiosity, and a willingness to explore.',
     reversedMeaning: 'Immaturity, unreliable enthusiasm, lack of follow-through, or creative anxiety.',
-    symbolism: 'A youth in patterned robes gazing attentively at a sprouting wand held upright in desert terrain.',
-    ankitaCommentary: 'Say yes to new adventures! Cultivate the beginner’s mind and let curiosity lead the way.',
     image: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -454,8 +388,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Bold Action', 'Passion', 'Adventure', 'Impulsiveness', 'Charisma'],
     uprightMeaning: 'Charging forward with fearless passion, magnetic charisma, and intense energy for adventure.',
     reversedMeaning: 'Reckless speed, quick temper, scattered energy, or burning out too quickly.',
-    symbolism: 'A knight on a rearing red horse holding a flaming staff, galloping across sunlit golden sands.',
-    ankitaCommentary: 'Boldness has genius and magic in it. Channel your fiery passion into focused long-term goals.',
     image: 'https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -468,8 +400,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Radiant Confidence', 'Warmth', 'Independence', 'Determination', 'Magnetic Presence'],
     uprightMeaning: 'Warm, vibrant self-assurance, fierce independence, and magnetic creative expression.',
     reversedMeaning: 'Jealousy, demanding nature, losing self-confidence, or manipulative energy.',
-    symbolism: 'A queen seated on a lion-carved throne holding a sunflower and wand, with a black cat at her feet.',
-    ankitaCommentary: 'Shine without apology. Like the sunflower, turn your face directly toward the light.',
     image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -482,8 +412,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Visionary Leader', 'Entrepreneurship', 'Charismatic Power', 'Honor', 'Mastery'],
     uprightMeaning: 'Inspirational leadership, bold vision, turning ideas into thriving empires with fiery integrity.',
     reversedMeaning: 'Overbearing authority, aggressive ego, unrealistic demands, or loss of vision.',
-    symbolism: 'A monarch in lion-embroidered robes holding a flowering staff seated on a throne decorated with salamanders.',
-    ankitaCommentary: 'Lead with warmth and vision. True leadership lights the way for others to step into greatness.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
 
@@ -498,8 +426,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Overflowing Love', 'Emotional Awakening', 'Compassion', 'Intimacy'],
     uprightMeaning: 'An overflowing vessel of divine unconditional love, healing, and emotional nourishment.',
     reversedMeaning: 'Emotional blockage, feeling drained, repressing feelings, or self-love deficiency.',
-    symbolism: 'A chalice overflowing with five streams of living water into a serene lotus pool.',
-    ankitaCommentary: 'Fill your cup first so you can pour into others from abundance, never from depletion.',
     image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -512,8 +438,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Soul Connection', 'Mutuality', 'Partnership', 'Harmonious Bond', 'Attraction'],
     uprightMeaning: 'Deep mutual respect, heartfelt connection, equal exchange of love and partnership.',
     reversedMeaning: 'Miscommunication, unequal effort in relationships, imbalance, or breakup.',
-    symbolism: 'A man and woman exchanging golden cups topped with the Caduceus of Hermes and a winged lion.',
-    ankitaCommentary: 'A true connection honors both individuals equally. Celebrate mutual growth and respect.',
     image: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -526,8 +450,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Sisterhood', 'Celebration', 'Community', 'Shared Joy', 'Friendship'],
     uprightMeaning: 'Joyful gatherings, soulful connections, shared laughter, and celebrating collective milestones.',
     reversedMeaning: 'Exclusion, gossip, social exhaustion, or feeling out of synch with your circle.',
-    symbolism: 'Three maidens raising golden goblets together in a festive vineyard dance of gratitude.',
-    ankitaCommentary: 'Surround yourself with souls who celebrate your light. True community elevates your spirit.',
     image: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -540,8 +462,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Apathy', 'Contemplation', 'Reevaluation', 'Unnoticed Blessing', 'Retreat'],
     uprightMeaning: 'Turning inward to reevaluate priorities. Taking time to notice blessings right in front of you.',
     reversedMeaning: 'Awakening from apathy, accepting new opportunities, renewed motivation, or social engagement.',
-    symbolism: 'A seated figure under a tree cross-armed, missing the golden cup being offered by a cloud hand.',
-    ankitaCommentary: 'Look up! When you focus solely on what is missing, you miss the divine cup being offered now.',
     image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -554,8 +474,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Grief', 'Regret', 'Focusing on Loss', 'Forgiveness', 'Hope Remains'],
     uprightMeaning: 'Processing grief and disappointment. Turning around to see two upright cups still waiting.',
     reversedMeaning: 'Healing from emotional hurt, forgiveness, moving forward, or acceptance of the past.',
-    symbolism: 'A cloaked figure weeping over three spilled cups while two full cups remain standing behind.',
-    ankitaCommentary: 'Mourn if you must, but turn around when ready. Love and blessings still stand waiting behind you.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -568,8 +486,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Nostalgia', 'Childlike Joy', 'Innocence', 'Reconnection', 'Sweet Memories'],
     uprightMeaning: 'Warm nostalgic memories, reconnecting with soul roots, childlike innocence, and sweet generosity.',
     reversedMeaning: 'Living in the past, holding onto childhood wounds, or needing to grow into present reality.',
-    symbolism: 'An older child offering a cup filled with white flowers to a younger child in a peaceful village.',
-    ankitaCommentary: 'Reclaim the pure, untamed wonder of your inner child. Play and dream without limitations.',
     image: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -582,8 +498,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Choices', 'Illusion', 'Daydreaming', 'Possibilities', 'Clarity Needed'],
     uprightMeaning: 'Multiple options and magical possibilities. Sorting through fantasy to choose grounded reality.',
     reversedMeaning: 'Dispel illusions, clear focus, making a firm commitment, or overcoming decision paralysis.',
-    symbolism: 'A shadowed figure gazing at seven floating cups filled with various gifts, jewels, and sea monsters.',
-    ankitaCommentary: 'Not all that glitters is gold. Filter your options through your heart’s true core values.',
     image: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -596,8 +510,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Walking Away', 'Higher Calling', 'Search for Meaning', 'Detachment'],
     uprightMeaning: 'Leaving behind what no longer satisfies your soul to pursue deeper spiritual alignment.',
     reversedMeaning: 'Fear of leaving comfort zones, staying in dead-end situations, or aimless wandering.',
-    symbolism: 'A traveler with a staff walking away from eight stacked cups toward moonlit mountain peaks.',
-    ankitaCommentary: 'Walking away takes immense courage. Celebrate your bravery in choosing spiritual fulfillment over comfortable mediocrity.',
     image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -610,8 +522,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Wish Fulfillment', 'Contentment', 'Emotional Wealth', 'Satisfaction', 'Gratitude'],
     uprightMeaning: 'The "Wish Card"! Emotional contentment, inner happiness, and enjoying luxury and gratitude.',
     reversedMeaning: 'Smugness, overindulgence, superficial pleasure, or unfulfilled expectations.',
-    symbolism: 'A satisfied figure sitting contentedly with arms crossed in front of nine golden cups on display.',
-    ankitaCommentary: 'Your wish is granting itself. Savor this sweet moment of fulfillment and express genuine gratitude.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -624,8 +534,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Domestic Bliss', 'Emotional Fulfillment', 'Harmonious Home', 'Joy'],
     uprightMeaning: 'Deep emotional contentment, loving family bonds, and peace in your heart and home.',
     reversedMeaning: 'Domestic disharmony, broken expectations, or needing to heal family wounds.',
-    symbolism: 'A vibrant rainbow stretching across a serene country home as lovers rejoice under divine blessing.',
-    ankitaCommentary: 'True wealth is peace of mind and love in your home. Cherish the simple sacred moments.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -638,8 +546,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Intuitive Message', 'Creative Inspiration', 'Sensitivity', 'Wonder', 'Open Heart'],
     uprightMeaning: 'An unexpected emotional message, gentle intuitive insights, and playful creative curiosity.',
     reversedMeaning: 'Emotional insecurity, moodiness, creative blocks, or childish emotional drama.',
-    symbolism: 'A youth in floral tunic holding a golden cup from which a playful fish pops its head out.',
-    ankitaCommentary: 'Expect magic in unexpected moments! Stay open to subtle intuitive whispers.',
     image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -652,8 +558,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Romance', 'Poetic Vision', 'Following Your Heart', 'Chivalry', 'Idealism'],
     uprightMeaning: 'A romantic dreamer bringing heartfelt offers, creative quests, and emotional devotion.',
     reversedMeaning: 'Overly moody, unrealistic expectations, emotional manipulation, or unrequited love.',
-    symbolism: 'A knight in armor adorned with water fish riding a graceful grey horse across a gentle river.',
-    ankitaCommentary: 'Follow your heart’s deep invitation. Let poetry and romance color your day-to-day life.',
     image: 'https://images.unsplash.com/photo-1518199266791-5375a83190b7?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -666,8 +570,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Empathy', 'Intuitive Healer', 'Emotional Depth', 'Compassion', 'Serenity'],
     uprightMeaning: 'Deep emotional wisdom, psychic sensitivity, unconditional empathy, and tranquil peace.',
     reversedMeaning: 'Emotional overwhelm, martyrdom, codependency, or losing yourself in others’ emotions.',
-    symbolism: 'A serene queen sitting on a sea-shell throne holding a ornate covered chalice at the water’s edge.',
-    ankitaCommentary: 'Hold space for yourself as lovingly as you hold space for others. Your empathy is sacred.',
     image: 'https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -680,8 +582,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Emotional Mastery', 'Diplomacy', 'Calm in Storms', 'Wisdom', 'Equanimity'],
     uprightMeaning: 'Mastery over emotions, diplomatic leadership, staying calm and balanced amid chaotic seas.',
     reversedMeaning: 'Emotional repression, mood volatility, manipulation, or passive-aggressive behavior.',
-    symbolism: 'A monarch seated on a stone throne floating on turbulent seas, holding a cup and scepter in calm balance.',
-    ankitaCommentary: 'Be the calm lighthouse in every storm. True emotional power lies in quiet composure.',
     image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
   },
 
@@ -696,8 +596,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Mental Clarity', 'Truth', 'Breakthrough Idea', 'Sharp Focus'],
     uprightMeaning: 'A double-edged blade of mental clarity cutting through confusion, deceit, and overthinking.',
     reversedMeaning: 'Mental fog, harsh words, clouded judgment, or intellectual stagnation.',
-    symbolism: 'A glowing sword held high crowned with an olive and palm branch of truth and peace.',
-    ankitaCommentary: 'Truth is sharp and liberating. Speak your truth with kindness, but never dilute it for approval.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -710,8 +608,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Stalemate', 'Tough Decision', 'Blocked Emotions', 'Truce Needed'],
     uprightMeaning: 'Weighing difficult choices with blindfolded impartiality. Balancing head and heart.',
     reversedMeaning: 'Information overload, unblocking emotions, making a forced choice, or truth revealed.',
-    symbolism: 'A blindfolded woman sitting before sea waters holding two crossed swords in perfect balance.',
-    ankitaCommentary: 'Remove the blindfold. You already know the answer once you quiet mental chatter.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -724,8 +620,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Heartbreak', 'Sorrow', 'Emotional Release', 'Painful Truth'],
     uprightMeaning: 'Releasing heartbreak and sorrow. Allowing tears to cleanse the heart for deep healing.',
     reversedMeaning: 'Forgiveness, healing emotional wounds, releasing past betrayal, or optimism returning.',
-    symbolism: 'A heart pierced by three swords under rain-swept storm clouds, clearing the air.',
-    ankitaCommentary: 'Pain is a doorway to deeper empathy. Let the rain wash away sorrow so the heart can heal.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -738,8 +632,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Rest', 'Sanctuary', 'Mental Recovery', 'Meditation', 'Quiet Pause'],
     uprightMeaning: 'Stepping back to rest your mind and body. Retreating to sacred silence for mental recovery.',
     reversedMeaning: 'Burnout from skipping rest, returning to activity refreshed, or restless mind.',
-    symbolism: 'A knight resting peacefully atop a tomb with three swords mounted on the wall and one beneath.',
-    ankitaCommentary: 'Rest is not laziness; it is essential spiritual maintenance. Rest your mind in stillness.',
     image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -752,8 +644,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Pyrrhic Victory', 'Pick Your Battles', 'Ego Clash', 'Compromise Needed'],
     uprightMeaning: 'Winning an argument at the cost of relationship peace. Evaluating if victory was worth the price.',
     reversedMeaning: 'Desire to reconcile, ending conflict, letting go of resentment, or forgiving.',
-    symbolism: 'A smiling figure gathering three swords while two defeated opponents walk away toward stormy seas.',
-    ankitaCommentary: 'Choose peace over being right. Ego victories leave empty hearts in the end.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -766,8 +656,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Transition', 'Calmer Waters', 'Leaving Trouble Behind', 'Healing Journey'],
     uprightMeaning: 'Moving away from turbulent waters toward peaceful shores. Emotional recovery and mental rest.',
     reversedMeaning: 'Carrying emotional baggage forward, resisting transition, or lingering in chaotic waters.',
-    symbolism: 'A ferryman steering a quiet boat away from choppy waves toward calm, illuminated shores.',
-    ankitaCommentary: 'You are leaving the storm behind. Trust that the calm waters ahead will restore your peace.',
     image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -780,8 +668,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Strategy', 'Tactics', 'Independence', 'Stealth', 'Self-Reliance'],
     uprightMeaning: 'Strategic thinking, working independently, or protecting your ideas discreetly.',
     reversedMeaning: 'Coming clean, truth exposed, abandoning deceitful plans, or seeking advice.',
-    symbolism: 'A figure sneaking away from a military camp carrying five swords while leaving two behind.',
-    ankitaCommentary: 'Work smartly and quietly behind the scenes. Strategy is far more effective than brute force.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -794,8 +680,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Self-Imposed Traps', 'Limiting Beliefs', 'Powerlessness', 'Release'],
     uprightMeaning: 'Recognizing that bound eyes and loose ropes are self-imposed illusions. Step free anytime.',
     reversedMeaning: 'Releasing limiting beliefs, breaking free from self-doubt, taking back control.',
-    symbolism: 'A bound and blindfolded woman surrounded by eight swords in mud, with open path behind.',
-    ankitaCommentary: 'The cage door is unlocked. Remove the blindfold of self-doubt and walk into freedom.',
     image: 'https://images.unsplash.com/photo-1514533450685-4493e01d1fdc?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -808,8 +692,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Overthinking', 'Anxiety', 'Nightmares', 'Release of Worry', 'Perspective'],
     uprightMeaning: 'Anxiety and late-night overthinking. Realizing 90% of fears exist only in the mind.',
     reversedMeaning: 'Releasing anxiety, finding hope in dawn, seeking help, or dispelling mental shadows.',
-    symbolism: 'A figure sitting up in bed with head in hands under nine swords mounted on dark walls.',
-    ankitaCommentary: 'Shadows grow large in the dark. Dawn is coming—breathe and let reality dispel phantom fears.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -822,8 +704,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Rock Bottom', 'Dawn After Dark', 'Cycle Complete', 'Inevitable Rebirth'],
     uprightMeaning: 'The final end of a painful cycle. Darkness has reached its peak, and golden dawn rises.',
     reversedMeaning: 'Recovery from illness/hardship, fear of repetition, or gradual rebirth after defeat.',
-    symbolism: 'A figure lying down under ten swords, with golden sunrise breaking across peaceful waters.',
-    ankitaCommentary: 'When you hit rock bottom, the only way left is up! Welcome the golden sunrise of rebirth.',
     image: 'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -836,8 +716,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Curious Mind', 'Truth Seeking', 'Quick Wit', 'Inquisitive', 'Fresh Perspective'],
     uprightMeaning: 'Sharp intellectual curiosity, seeking truth, asking probing questions, and mental agility.',
     reversedMeaning: 'All talk no action, defensive attitude, spreading rumors, or sharp words.',
-    symbolism: 'A youth standing on a windy hill holding a raised sword, looking alert and curious.',
-    ankitaCommentary: 'Keep your mind agile and open. Truth-seeking is an adventurous lifelong quest.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -850,8 +728,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Direct Action', 'Ambition', 'Intellectual Drive', 'Fearless Speech'],
     uprightMeaning: 'Charging forward with sharp intellect, decisive action, and unshakeable conviction.',
     reversedMeaning: 'Impatience, harsh arguments, bluntness without empathy, or misguided speed.',
-    symbolism: 'A knight on a galloping white horse charging forward with raised sword under stormy skies.',
-    ankitaCommentary: 'Speak truth with courage, but temper sharp intellect with heart-centered compassion.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -864,8 +740,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Clear Boundaries', 'Discernment', 'Honesty', 'Sharp Perception', 'Independence'],
     uprightMeaning: 'Perceptive mental clarity, honest communication, setting firm boundaries with grace.',
     reversedMeaning: 'Cold judgment, hyper-critical nature, bitter isolation, or suppressed emotion.',
-    symbolism: 'A queen seated on a high throne holding an upright sword in one hand and beckoning with the other.',
-    ankitaCommentary: 'Clarity is kindness. Set clear boundaries so love and truth can flourish without confusion.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -878,8 +752,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Intellectual Mastery', 'Truth & Justice', 'Authority', 'Objectivity', 'Wisdom'],
     uprightMeaning: 'Ethical authority, objective judgment, mental clarity, and wise leadership.',
     reversedMeaning: 'Tyrannical judgment, manipulation of facts, cold detachment, or dogmatic control.',
-    symbolism: 'A monarch sitting on a throne flanked by butterflies and crescent moons, holding a sword upright.',
-    ankitaCommentary: 'Master your thoughts, and you master your destiny. Lead with objective truth and justice.',
     image: 'https://images.unsplash.com/photo-1589829545856-d10d557cf95f?auto=format&fit=crop&w=600&q=80',
   },
 
@@ -894,8 +766,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Tangible Opportunity', 'Financial Growth', 'Manifestation', 'Grounding'],
     uprightMeaning: 'A prosperous seed planted in fertile soil. Financial abundance, wellness, and solid opportunities.',
     reversedMeaning: 'Missed investment, poor financial planning, ungrounded ideas, or material delay.',
-    symbolism: 'A golden coin floating above a lush garden archway leading to majestic mountain peaks.',
-    ankitaCommentary: 'Ground your dreams into physical form. This deck itself is a tangible manifestation of craftsmanship!',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -908,8 +778,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Adaptability', 'Balancing Priorities', 'Resourcefulness', 'Flexibility'],
     uprightMeaning: 'Gracefully juggling responsibilities, keeping balance amidst change, and remaining adaptable.',
     reversedMeaning: 'Overwhelmed by commitments, financial disorganization, or loss of balance.',
-    symbolism: 'A figure juggling two golden coins encircled by an infinity loop while ships ride gentle waves.',
-    ankitaCommentary: 'Flexibility keeps you balanced. Move with life’s rhythm rather than fighting the waves.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -922,8 +790,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Master Craftsmanship', 'Teamwork', 'Collaboration', 'Quality Work', 'Skill'],
     uprightMeaning: 'Collaborative craftsmanship, pooling skills to build something durable and beautiful.',
     reversedMeaning: 'Poor teamwork, lack of alignment, unappreciated effort, or rushed craftsmanship.',
-    symbolism: 'A stonemason holding tools consulting with two architects inside a cathedral archway.',
-    ankitaCommentary: 'Mastery takes dedication and teamwork. Honor the craft in everything you build.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -936,8 +802,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Security', 'Frugality', 'Holding On', 'Boundaries', 'Stability'],
     uprightMeaning: 'Building financial security and protecting assets. Balancing conservation with generosity.',
     reversedMeaning: 'Greed, possessiveness, fear of poverty, or releasing financial control.',
-    symbolism: 'A figure crowned with a pentacle holding one to his chest with two underfoot in a stone city.',
-    ankitaCommentary: 'Security is grounding, but remember that true abundance flows freely when shared.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -950,8 +814,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Hardship', 'Temporary Lack', 'Sanctuary Nearby', 'Spiritual Refuge'],
     uprightMeaning: 'Navigating temporary financial or physical hardship. Remembering sanctuary is open right nearby.',
     reversedMeaning: 'Recovery from financial loss, spiritual renewal, finding assistance, or ending isolation.',
-    symbolism: 'Two weary travelers walking through snow past a stained-glass church window glowing with light.',
-    ankitaCommentary: 'Look up! Help and sanctuary are right beside you. You are never as alone as fear claims.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -964,8 +826,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Generosity', 'Sharing Wealth', 'Equitable Exchange', 'Flow of Abundance'],
     uprightMeaning: 'Generous sharing of resources, charitable giving, and receiving help with grace.',
     reversedMeaning: 'One-sided generosity, debt strings attached, abuse of power, or financial imbalance.',
-    symbolism: 'A merchant holding balanced scales weighing coins to distribute to grateful hands.',
-    ankitaCommentary: 'Giving and receiving are two sides of the same sacred coin. Keep the energetic flow open.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -978,8 +838,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Patience', 'Long-Term Harvest', 'Evaluating Growth', 'Sustained Effort'],
     uprightMeaning: 'Pausing to assess the fruits of your ongoing labor. Cultivating patience while crops mature.',
     reversedMeaning: 'Impatience, lack of reward for hard work, misdirected effort, or quitting too early.',
-    symbolism: 'A gardener leaning on his hoe gazing at seven golden pentacles growing on a fertile vine.',
-    ankitaCommentary: 'Great harvests require patient nurturing. Trust the seeds you have planted to blossom.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -992,8 +850,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Diligence', 'Skill Mastery', 'Attention to Detail', 'Craftsmanship', 'Dedication'],
     uprightMeaning: 'Dedicated practice, honing your craft, meticulous attention to detail, and skill development.',
     reversedMeaning: 'Lack of effort, shortcutting quality, perfectionism blocking progress, or boredom.',
-    symbolism: 'An artisan carving pentacles meticulously on a wooden bench, lining finished coins on a post.',
-    ankitaCommentary: 'Mastery is love made visible in work. Dedicate yourself to fine craftsmanship.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -1006,8 +862,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Self-Reliance', 'Luxury', 'Financial Independence', 'Refinement', 'Abundance'],
     uprightMeaning: 'Enjoying the fruits of your own disciplined labor. Sophistication, grace, and financial freedom.',
     reversedMeaning: 'Over-spending, dependency on others, superficial luxury, or burn-out from work.',
-    symbolism: 'A refined woman in silk robes in a bountiful garden with a hooded falcon of trained focus.',
-    ankitaCommentary: 'Honor your journey! Celebrate the independence and grace you have built through your own dedication.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -1020,8 +874,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Legacy', 'Generational Wealth', 'Family Security', 'Tradition', 'Abundance'],
     uprightMeaning: 'Long-term stability, generational prosperity, family security, and lasting physical legacy.',
     reversedMeaning: 'Family disputes over wealth, financial instability, breaking tradition, or loss of inheritance.',
-    symbolism: 'Three generations of family with loyal hounds gathered under an archway ornamented with pentacles.',
-    ankitaCommentary: 'Build legacy that honors future generations. True security encompasses wealth, health, and love.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -1034,8 +886,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Studious Learner', 'New Opportunity', 'Grounding', 'Ambition', 'Skill Growth'],
     uprightMeaning: 'Eager student of life, practical ambition, learning new skills, and tangible new beginnings.',
     reversedMeaning: 'Procrastination, lack of progress, short-term thinking, or missed learning opportunities.',
-    symbolism: 'A young man in a grassy field holding a golden coin with focused admiration and care.',
-    ankitaCommentary: 'Approach every new skill with humility and curiosity. Grounded focus yields lasting success.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -1048,8 +898,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Methodical Effort', 'Reliability', 'Routine', 'Hard Work', 'Patience'],
     uprightMeaning: 'Steadfast, methodical dedication, thoroughness, and building reliable long-term foundations.',
     reversedMeaning: 'Stubbornness, feeling stuck in a rut, perfectionism delay, or unwillingness to change.',
-    symbolism: 'A knight on a sturdy plow horse standing still in a tilled field holding a golden pentacle.',
-    ankitaCommentary: 'Consistency conquers mountain ranges. Steady, daily effort is the secret of true mastery.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -1062,8 +910,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Nurturing Host', 'Practical Wisdom', 'Comfort', 'Abundance', 'Generous Earth'],
     uprightMeaning: 'Nurturing domestic warmth, practical financial wisdom, hospitality, and grounded care.',
     reversedMeaning: 'Self-neglect, over-work, work-life imbalance, or material insecurity.',
-    symbolism: 'A queen seated on a stone throne carved with animals holding a golden pentacle in a lush garden.',
-    ankitaCommentary: 'Create a sanctuary of warmth around you. Nourish your body, home, and spirit in equal measure.',
     image: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=600&q=80',
   },
   {
@@ -1076,8 +922,6 @@ export const TAROT_CARDS: TarotCard[] = [
     keywords: ['Wealth Mastery', 'Generosity', 'Security', 'Business Acumen', 'Reliability'],
     uprightMeaning: 'Mastery over physical matter, financial security, generous mentorship, and steady reliability.',
     reversedMeaning: 'Greed, materialism, financial recklessness, or stubborn attachment to physical possessions.',
-    symbolism: 'A king seated on a throne decorated with bull carvings and grapevines holding a golden pentacle.',
-    ankitaCommentary: 'Build legacy with integrity. Use material wealth to uplift your loved ones and community.',
     image: 'https://images.unsplash.com/photo-1563089145-599997674d42?auto=format&fit=crop&w=600&q=80',
   }
 ];

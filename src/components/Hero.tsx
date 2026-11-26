@@ -64,7 +64,12 @@ export const Hero: React.FC<HeroProps> = ({ setActiveTab, deckBoxImage }) => {
           {/* CTAs */}
           <div className="flex flex-col sm:flex-row items-center justify-center lg:justify-start gap-4 pt-4">
             <button
-              onClick={() => setActiveTab('overview')}
+              onClick={() => {
+                setActiveTab('overview');
+                setTimeout(() => {
+                  document.getElementById('deck-showcase')?.scrollIntoView({ behavior: 'smooth' });
+                }, 50);
+              }}
               className="w-full sm:w-auto px-8 py-4 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-sm tracking-widest uppercase shadow-xl shadow-amber-500/20 hover:brightness-110 hover:scale-[1.02] active:scale-95 transition-all flex items-center justify-center space-x-2"
             >
               <span>Explore The Deck Set</span>
