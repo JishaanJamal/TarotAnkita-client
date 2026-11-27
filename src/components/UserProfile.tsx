@@ -20,11 +20,23 @@ import {
   Palette,
   ShieldCheck,
   KeyRound,
+  RefreshCw,
+  AlertCircle,
+  Tag,
 } from 'lucide-react';
-import { ReadingHistoryEntry, StaffRoleType, User } from '../types';
+import {
+  ReadingHistoryEntry,
+  ReadingHistoryInsights,
+  StaffRoleType,
+  UiThemeMode,
+  User,
+} from '../types';
 import { CARD_BACK_THEMES } from '../data/cardBackThemes';
 import { TarotCardArtwork } from './TarotCardArtwork';
 import { SocialShare } from './SocialShare';
+import { MoodDistributionChart } from './MoodDistributionChart';
+import { ReadingTagsEditor } from './ReadingTagsEditor';
+import { formatTagLabel, normalizeReadingTags } from '../utils/readingTags';
 
 interface UserProfileProps {
   user: User | null;
@@ -32,7 +44,10 @@ interface UserProfileProps {
   readingHistory: ReadingHistoryEntry[];
   selectedThemeId: string;
   onSelectTheme: (themeId: string) => void;
+  uiTheme: UiThemeMode;
+  onSelectUiTheme: (theme: UiThemeMode) => void;
   onDeleteReading: (readingId: string) => void;
+  onUpdateReadingTags: (readingId: string, tags: string[]) => void;
   onClearHistory: () => void;
   onNavigateTab: (tab: string) => void;
   onOpenAuth: () => void;
@@ -46,7 +61,10 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   readingHistory,
   selectedThemeId,
   onSelectTheme,
+  uiTheme,
+  onSelectUiTheme,
   onDeleteReading,
+  onUpdateReadingTags,
   onClearHistory,
   onNavigateTab,
   onOpenAuth,
@@ -55,6 +73,9 @@ export const UserProfile: React.FC<UserProfileProps> = ({
 }) => {
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [filterType, setFilterType] = useState<'all' | 'spreads' | 'daily'>('all');
+  const [selectedMoodFilter, setSelectedMoodFilter] = useState<string | null>(null);
+  const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
+  const [editingTagsId, setEditingTagsId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(
     readingHistory.length > 0 ? readingHistory[0].id : null
@@ -63,30 +84,162 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   const [confirmClear, setConfirmClear] = useState(false);
   const [claimMessage, setClaimMessage] = useState<string | null>(null);
 
+  // Gemini Reading History Journey Insights state
+  const [showInsightsPanel, setShowInsightsPanel] = useState(false);
+  const [isLoadingInsights, setIsLoadingInsights] = useState(false);
+  const [insightsData, setInsightsData] = useState<ReadingHistoryInsights | null>(null);
+  const [insightsSignature, setInsightsSignature] = useState<string | null>(null);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
+  const [copiedInsights, setCopiedInsights] = useState(false);
+
+  const historySignature = useMemo(
+    () =>
+      `${readingHistory.length}:${readingHistory
+        .slice(0, 100)
+        .map((r) => `${r.id}_${r.readingResponse ? 1 : 0}_${r.mood || ''}`)
+        .join('|')}`,
+    [readingHistory]
+  );
+
   useEffect(() => {
     if (readingHistory.length === 0) {
       setExpandedId(null);
+      setSelectedMoodFilter(null);
+      setSelectedTagFilter(null);
+      setEditingTagsId(null);
+      setShowInsightsPanel(false);
+      setInsightsData(null);
+      setInsightsSignature(null);
+      setInsightsError(null);
       return;
+    }
+    if (
+      selectedMoodFilter &&
+      !readingHistory.some((r) => (r.mood || '').trim() === selectedMoodFilter)
+    ) {
+      setSelectedMoodFilter(null);
+    }
+    if (
+      selectedTagFilter &&
+      !readingHistory.some((r) => normalizeReadingTags(r.tags).includes(selectedTagFilter))
+    ) {
+      setSelectedTagFilter(null);
     }
     setExpandedId((prev) => {
       if (prev && readingHistory.some((r) => r.id === prev)) return prev;
       return readingHistory[0].id;
     });
+  }, [readingHistory, selectedMoodFilter, selectedTagFilter]);
+
+  const handleFetchInsights = async (forceRefresh = false) => {
+    if (readingHistory.length === 0) return;
+
+    if (!forceRefresh && showInsightsPanel && insightsData && insightsSignature === historySignature) {
+      setShowInsightsPanel(false);
+      return;
+    }
+
+    setShowInsightsPanel(true);
+
+    if (!forceRefresh && insightsData && insightsSignature === historySignature) {
+      return;
+    }
+
+    setIsLoadingInsights(true);
+    setInsightsError(null);
+
+    try {
+      const payload = {
+        readings: readingHistory.map((entry) => ({
+          timestamp: entry.timestamp,
+          spreadType: entry.spreadType,
+          spreadName: entry.spreadName,
+          mood: entry.mood,
+          question: entry.question,
+          drawnCards: entry.drawnCards.map((c) => ({
+            cardName: c.cardName,
+            positionTitle: c.positionTitle,
+            isReversed: c.isReversed,
+            arcana: c.arcana,
+            suit: c.suit,
+            element: c.element,
+          })),
+          keyThemes: entry.readingResponse?.keyThemes,
+          summarySnippet: entry.readingResponse?.ankitaBlessing || entry.dailyInterpretation,
+        })),
+      };
+
+      const res = await fetch('/api/reading-insights', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      const body = (await res.json().catch(() => ({}))) as Partial<ReadingHistoryInsights> & {
+        error?: string;
+      };
+
+      if (!res.ok) {
+        throw new Error(body.error || `Server returned HTTP ${res.status}`);
+      }
+
+      setInsightsData(body as ReadingHistoryInsights);
+      setInsightsSignature(historySignature);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Unable to analyze your reading history insights right now.';
+      setInsightsError(msg);
+    } finally {
+      setIsLoadingInsights(false);
+    }
+  };
+
+  const handleCopyInsights = () => {
+    if (!insightsData) return;
+    const motifsText = insightsData.recurringMotifs
+      .map((m) => `- ${m.motif}: ${m.detail}`)
+      .join('\n');
+    const summaryText = `ANKITA SWAMI TAROT — SPIRITUAL JOURNEY INSIGHTS\nSpan: ${insightsData.dateRangeLabel} (${insightsData.analyzedCount} Readings)\n\nJourney Over Time:\n${insightsData.journeySummary}\n\nRecurring Motifs:\n${motifsText}\n\nEmotional & Intention Arc:\n${insightsData.emotionalArc}\n\nNext Chapter Guidance:\n${insightsData.nextChapterGuidance}`;
+    navigator.clipboard?.writeText(summaryText).catch(() => {});
+    setCopiedInsights(true);
+    setTimeout(() => setCopiedInsights(false), 2200);
+  };
+
+  const availableTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const entry of readingHistory) {
+      for (const tag of normalizeReadingTags(entry.tags)) {
+        counts.set(tag, (counts.get(tag) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .map(([tag, count]) => ({ tag, count }))
+      .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
   }, [readingHistory]);
 
   const filteredReadings = useMemo(() => {
     const query = searchTerm.trim().toLowerCase();
+    const cleanTagQuery = query.replace(/^#+/, '');
 
     const filtered = readingHistory.filter((entry) => {
       if (filterType === 'daily' && entry.spreadType !== 'daily') return false;
       if (filterType === 'spreads' && entry.spreadType === 'daily') return false;
+      if (selectedMoodFilter && (entry.mood || '').trim() !== selectedMoodFilter) return false;
+
+      const entryTags = normalizeReadingTags(entry.tags);
+      if (selectedTagFilter && !entryTags.includes(selectedTagFilter)) return false;
 
       if (!query) return true;
       const matchesSpread = entry.spreadName.toLowerCase().includes(query);
       const matchesMood = (entry.mood || '').toLowerCase().includes(query);
       const matchesQuestion = (entry.question || '').toLowerCase().includes(query);
       const matchesCard = entry.drawnCards.some((c) => c.cardName.toLowerCase().includes(query));
-      return matchesSpread || matchesMood || matchesQuestion || matchesCard;
+      const matchesTag =
+        cleanTagQuery.length > 0 &&
+        entryTags.some((t) => t.includes(cleanTagQuery) || `#${t}`.includes(query));
+      return matchesSpread || matchesMood || matchesQuestion || matchesCard || matchesTag;
     });
 
     return [...filtered].sort((a, b) => {
@@ -94,7 +247,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       const timeB = new Date(b.timestamp).getTime();
       return sortOrder === 'newest' ? timeB - timeA : timeA - timeB;
     });
-  }, [readingHistory, filterType, searchTerm, sortOrder]);
+  }, [readingHistory, filterType, selectedMoodFilter, selectedTagFilter, searchTerm, sortOrder]);
 
   const verifiedUserId = user?.isLoggedIn && user?.emailVerified ? user.id : undefined;
   const totalSpreadReadings = readingHistory.filter((r) => r.spreadType !== 'daily').length;
@@ -132,18 +285,18 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   };
 
   return (
-    <div className="max-w-6xl mx-auto py-12 px-4 sm:px-6 lg:px-8 space-y-10 text-amber-50">
+    <div className="max-w-6xl mx-auto py-12 px-4 sm:px-6 lg:px-8 space-y-10 text-stone-900 dark:text-amber-50">
       {/* Profile Header Card */}
-      <section className="rounded-3xl bg-stone-900/80 border border-amber-500/25 p-6 sm:p-8 shadow-xl">
+      <section className="rounded-3xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/15 dark:border-amber-500/25 p-6 sm:p-8 shadow-xl shadow-stone-900/5 dark:shadow-none">
         {user?.isLoggedIn ? (
           <>
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex items-start sm:items-center gap-4">
-              <div className="w-16 h-16 rounded-full bg-amber-500/15 border border-amber-500/40 flex items-center justify-center shrink-0">
-                <UserCheck className="w-8 h-8 text-amber-300" />
+              <div className="w-16 h-16 rounded-full bg-amber-500/15 border border-amber-700/30 dark:border-amber-500/40 flex items-center justify-center shrink-0">
+                <UserCheck className="w-8 h-8 text-amber-800 dark:text-amber-300" />
               </div>
               <div className="space-y-1">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-amber-400">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono text-amber-700 dark:text-amber-400">
                   <span>
                     {staffRole === 'owner'
                       ? 'Website Owner · Ankita Swami'
@@ -151,13 +304,13 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                       ? 'Admin · Jamal Ahmed'
                       : 'Seeker Profile'}
                   </span>
-                  <span aria-hidden="true" className="text-stone-600">·</span>
+                  <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
                   <span>Member since {user.memberSince || '2026'}</span>
                 </div>
-                <h1 className="font-serif text-2xl sm:text-3xl font-normal text-amber-100">
+                <h1 className="font-serif text-2xl sm:text-3xl font-normal text-stone-900 dark:text-amber-100">
                   {user.name}
                 </h1>
-                <p className="text-xs font-mono text-stone-400">{user.email}</p>
+                <p className="text-xs font-mono text-stone-600 dark:text-stone-400">{user.email}</p>
               </div>
             </div>
 
@@ -165,24 +318,24 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex items-center gap-6 text-left">
                 <div>
-                  <span className="block font-serif text-2xl text-amber-200 tabular-nums">
+                  <span className="block font-serif text-2xl text-amber-800 dark:text-amber-200 tabular-nums">
                     {readingHistory.length}
                   </span>
-                  <span className="text-[11px] font-mono text-stone-400">Total Readings</span>
+                  <span className="text-[11px] font-mono text-stone-600 dark:text-stone-400">Total Readings</span>
                 </div>
-                <div className="h-8 w-px bg-amber-500/20" />
+                <div className="h-8 w-px bg-amber-800/15 dark:bg-amber-500/20" />
                 <div>
-                  <span className="block font-serif text-2xl text-amber-200 tabular-nums">
+                  <span className="block font-serif text-2xl text-amber-800 dark:text-amber-200 tabular-nums">
                     {totalSpreadReadings}
                   </span>
-                  <span className="text-[11px] font-mono text-stone-400">Spread Sessions</span>
+                  <span className="text-[11px] font-mono text-stone-600 dark:text-stone-400">Spread Sessions</span>
                 </div>
-                <div className="h-8 w-px bg-amber-500/20" />
+                <div className="h-8 w-px bg-amber-800/15 dark:bg-amber-500/20" />
                 <div>
-                  <span className="block font-serif text-2xl text-amber-200 tabular-nums">
+                  <span className="block font-serif text-2xl text-amber-800 dark:text-amber-200 tabular-nums">
                     {totalDailyDraws}
                   </span>
-                  <span className="text-[11px] font-mono text-stone-400">Daily Draws</span>
+                  <span className="text-[11px] font-mono text-stone-600 dark:text-stone-400">Daily Draws</span>
                 </div>
               </div>
 
@@ -190,7 +343,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                 <button
                   type="button"
                   onClick={() => onNavigateTab('vault')}
-                  className="px-4 py-2 rounded-full bg-amber-500 text-stone-950 font-mono font-semibold text-xs flex items-center gap-1.5 hover:brightness-110 whitespace-nowrap shrink-0"
+                  className="px-4 py-2 rounded-full bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-mono font-semibold text-xs flex items-center gap-1.5 hover:brightness-110 whitespace-nowrap shrink-0"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
                   <span>{staffRole === 'owner' ? 'Owner Vault' : 'Admin Vault'}</span>
@@ -207,9 +360,9 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                         setClaimMessage('Your verified Google email is not currently registered for Website Owner access.');
                       }
                     }}
-                    className="px-4 py-2 rounded-full bg-stone-950 border border-amber-500/30 text-amber-200 hover:bg-stone-800 font-mono text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    className="px-4 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 font-mono text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
                   >
-                    <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+                    <KeyRound className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
                     <span>Verify Owner Access</span>
                   </button>
                 )
@@ -218,7 +371,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               <button
                 type="button"
                 onClick={onLogout}
-                className="px-4 py-2 rounded-full bg-stone-950 border border-rose-500/30 text-rose-300 hover:bg-rose-950/40 font-mono text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                className="px-4 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-rose-600/30 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-mono text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
               >
                 <LogOut className="w-3.5 h-3.5" />
                 <span>Sign Out</span>
@@ -226,7 +379,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             </div>
           </div>
           {claimMessage && (
-            <div className="mt-4 p-3 rounded-xl bg-stone-950 border border-amber-500/30 text-xs font-mono text-amber-200">
+            <div className="mt-4 p-3 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs font-mono text-amber-900 dark:text-amber-200">
               {claimMessage}
             </div>
           )}
@@ -234,15 +387,15 @@ export const UserProfile: React.FC<UserProfileProps> = ({
         ) : (
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="space-y-1 text-center sm:text-left">
-              <h1 className="font-serif text-2xl font-normal text-amber-100">Guest Seeker Profile</h1>
-              <p className="text-xs text-stone-300 font-light">
-                Sign in to personalize your profile and sync your reading journal to your seeker account.
+              <h1 className="font-serif text-2xl font-normal text-stone-900 dark:text-amber-100">Guest Seeker Profile</h1>
+              <p className="text-xs text-stone-600 dark:text-stone-300 font-light">
+                Sign in to personalize your profile and sync your theme & reading journal to your seeker account.
               </p>
             </div>
             <button
               type="button"
               onClick={onOpenAuth}
-              className="px-6 py-2.5 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-xs tracking-wider uppercase flex items-center gap-2 whitespace-nowrap shrink-0"
+              className="px-6 py-2.5 rounded-full bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 dark:from-amber-500 dark:via-amber-400 dark:to-amber-500 text-white dark:text-stone-950 font-medium text-xs tracking-wider uppercase flex items-center gap-2 whitespace-nowrap shrink-0"
             >
               <LogIn className="w-3.5 h-3.5" />
               <span>Sign In</span>
@@ -251,23 +404,132 @@ export const UserProfile: React.FC<UserProfileProps> = ({
         )}
       </section>
 
+      {/* D3 Mood Distribution Visualization */}
+      <MoodDistributionChart
+        readingHistory={readingHistory}
+        uiTheme={uiTheme}
+        selectedMoodFilter={selectedMoodFilter}
+        onSelectMoodFilter={setSelectedMoodFilter}
+        onNavigateReading={() => onNavigateTab('reading')}
+      />
+
       {/* Theme Settings Section */}
       <section aria-labelledby="theme-settings-heading" className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-mono text-amber-400 uppercase tracking-widest">
+            <div className="flex items-center gap-2 text-xs font-mono text-amber-700 dark:text-amber-400 uppercase tracking-widest">
               <Palette className="w-3.5 h-3.5" />
-              <span>Deck Customization</span>
+              <span>Appearance & Deck Customization</span>
             </div>
-            <h2 id="theme-settings-heading" className="font-serif text-3xl font-normal text-amber-100">
+            <h2 id="theme-settings-heading" className="font-serif text-3xl font-normal text-stone-900 dark:text-amber-100">
               Theme Settings
             </h2>
-            <p className="text-xs sm:text-sm text-stone-300 font-light">
-              Choose your preferred card back pattern for the Daily Card widget, Reading Room, Card Library, and Shuffle Simulator.
+            <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 font-light">
+              Switch between Stone dark mode and Celestial light mode, and choose your preferred card back pattern.
             </p>
           </div>
         </div>
 
+        {/* Display Theme Mode Selector */}
+        <div className="rounded-2xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 p-5 sm:p-6 space-y-4 shadow-sm dark:shadow-none">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif text-xl font-medium text-stone-900 dark:text-amber-100">
+                Interface Atmosphere
+              </h3>
+              <p className="text-xs text-stone-600 dark:text-stone-400 font-light">
+                {user?.isLoggedIn
+                  ? 'Your interface preference is automatically synced to your Firestore profile.'
+                  : 'Sign in with Google to sync your interface preference across devices.'}
+              </p>
+            </div>
+            <span className="text-[11px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-300">
+              Active: {uiTheme === 'stone' ? 'Stone (Dark)' : 'Celestial (Light)'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => onSelectUiTheme('stone')}
+              aria-pressed={uiTheme === 'stone'}
+              className={`rounded-2xl p-4 text-left transition-all border flex items-center justify-between gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                uiTheme === 'stone'
+                  ? 'bg-stone-900 text-amber-50 border-amber-400 shadow-md'
+                  : 'bg-[#f4efe4] dark:bg-stone-950 text-stone-800 dark:text-stone-300 border-amber-800/20 dark:border-amber-500/20 hover:border-amber-600/50 dark:hover:border-amber-400/50'
+              }`}
+            >
+              <div className="flex items-center gap-3.5">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border ${
+                    uiTheme === 'stone'
+                      ? 'bg-amber-500/15 border-amber-400/50 text-amber-300'
+                      : 'bg-stone-900 border-amber-500/25 text-amber-300'
+                  }`}
+                >
+                  <Moon className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="block font-serif text-lg font-medium">Stone Dark Mode</span>
+                  <span
+                    className={`block text-xs font-light ${
+                      uiTheme === 'stone' ? 'text-stone-300' : 'text-stone-600 dark:text-stone-400'
+                    }`}
+                  >
+                    Obsidian sanctuary with candlelit gold accents
+                  </span>
+                </div>
+              </div>
+              {uiTheme === 'stone' && (
+                <span className="px-2.5 py-1 rounded-full bg-amber-500 text-stone-950 font-mono text-[11px] font-semibold flex items-center gap-1 shrink-0">
+                  <Check className="w-3 h-3" />
+                  <span>Active</span>
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSelectUiTheme('celestial')}
+              aria-pressed={uiTheme === 'celestial'}
+              className={`rounded-2xl p-4 text-left transition-all border flex items-center justify-between gap-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                uiTheme === 'celestial'
+                  ? 'bg-white text-stone-900 border-amber-600 shadow-md ring-1 ring-amber-500/30'
+                  : 'bg-[#f4efe4] dark:bg-stone-950 text-stone-800 dark:text-stone-300 border-amber-800/20 dark:border-amber-500/20 hover:border-amber-600/50 dark:hover:border-amber-400/50'
+              }`}
+            >
+              <div className="flex items-center gap-3.5">
+                <div
+                  className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 border ${
+                    uiTheme === 'celestial'
+                      ? 'bg-amber-500/15 border-amber-600/40 text-amber-700'
+                      : 'bg-[#faf7f0] border-amber-700/30 text-amber-700'
+                  }`}
+                >
+                  <Sun className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="block font-serif text-lg font-medium">Celestial Light Mode</span>
+                  <span
+                    className={`block text-xs font-light ${
+                      uiTheme === 'celestial' ? 'text-stone-600' : 'text-stone-600 dark:text-stone-400'
+                    }`}
+                  >
+                    Sunlit parchment ivory with burnished bronze ink
+                  </span>
+                </div>
+              </div>
+              {uiTheme === 'celestial' && (
+                <span className="px-2.5 py-1 rounded-full bg-amber-600 text-white font-mono text-[11px] font-semibold flex items-center gap-1 shrink-0">
+                  <Check className="w-3 h-3" />
+                  <span>Active</span>
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* Card Back Patterns */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           {CARD_BACK_THEMES.map((theme) => {
             const isSelected = selectedThemeId === theme.id;
@@ -277,14 +539,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                 key={theme.id}
                 onClick={() => onSelectTheme(theme.id)}
                 aria-pressed={isSelected}
-                className={`group rounded-2xl p-4 text-left transition-all flex flex-col justify-between space-y-4 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                className={`group rounded-2xl p-4 text-left transition-all flex flex-col justify-between space-y-4 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                   isSelected
-                    ? 'bg-stone-900 border-amber-400 shadow-lg shadow-amber-500/10'
-                    : 'bg-stone-900/65 border-amber-500/20 hover:border-amber-400/60 hover:-translate-y-0.5'
+                    ? 'bg-white dark:bg-stone-900 border-amber-600 dark:border-amber-400 shadow-lg shadow-amber-900/10 dark:shadow-amber-500/10'
+                    : 'bg-white/80 dark:bg-stone-900/65 border-amber-800/15 dark:border-amber-500/20 hover:border-amber-700/50 dark:hover:border-amber-400/60 hover:-translate-y-0.5'
                 }`}
               >
                 <div className="space-y-3 w-full">
-                  <div className="relative aspect-[3/4] w-full rounded-xl overflow-hidden border border-amber-500/30 bg-stone-950">
+                  <div className="relative aspect-[3/4] w-full rounded-xl overflow-hidden border border-amber-800/20 dark:border-amber-500/30 bg-stone-950">
                     <img
                       src={theme.image}
                       alt={`${theme.name} card back pattern`}
@@ -294,13 +556,13 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <span className="text-[11px] font-mono text-amber-400/90 block">
+                    <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400/90 block">
                       {theme.subtitle}
                     </span>
-                    <h3 className="font-serif text-lg font-medium text-amber-100">
+                    <h3 className="font-serif text-lg font-medium text-stone-900 dark:text-amber-100">
                       {theme.name}
                     </h3>
-                    <p className="text-xs text-stone-300 font-light leading-relaxed">
+                    <p className="text-xs text-stone-600 dark:text-stone-300 font-light leading-relaxed">
                       {theme.description}
                     </p>
                   </div>
@@ -309,8 +571,8 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                 <div
                   className={`w-full py-2 px-3 rounded-lg text-xs font-mono flex items-center justify-center gap-1.5 border ${
                     isSelected
-                      ? 'bg-amber-500 text-stone-950 border-amber-400 font-semibold'
-                      : 'bg-stone-950 text-amber-200 border-amber-500/20 group-hover:border-amber-400/50'
+                      ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 border-amber-700 dark:border-amber-400 font-semibold'
+                      : 'bg-[#f4efe4] dark:bg-stone-950 text-amber-900 dark:text-amber-200 border-amber-800/20 dark:border-amber-500/20 group-hover:border-amber-700/50 dark:group-hover:border-amber-400/50'
                   }`}
                 >
                   {isSelected && <Check className="w-3.5 h-3.5" />}
@@ -326,14 +588,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       <section aria-labelledby="reading-history-heading" className="space-y-6">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-mono text-amber-400 uppercase tracking-widest">
+            <div className="flex items-center gap-2 text-xs font-mono text-amber-700 dark:text-amber-400 uppercase tracking-widest">
               <History className="w-3.5 h-3.5" />
               <span>Chronological Journal</span>
             </div>
-            <h2 id="reading-history-heading" className="font-serif text-3xl font-normal text-amber-100">
+            <h2 id="reading-history-heading" className="font-serif text-3xl font-normal text-stone-900 dark:text-amber-100">
               Reading History
             </h2>
-            <p className="text-xs sm:text-sm text-stone-300 font-light">
+            <p className="text-xs sm:text-sm text-stone-600 dark:text-stone-300 font-light">
               A complete chronological log of your drawn spreads, intentions, and daily guidance cards.
             </p>
           </div>
@@ -341,8 +603,32 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => void handleFetchInsights(false)}
+              disabled={readingHistory.length === 0 || isLoadingInsights}
+              aria-expanded={showInsightsPanel}
+              title={
+                readingHistory.length === 0
+                  ? 'Save at least one reading to unlock Gemini journey insights'
+                  : 'Analyze patterns across all saved readings with Gemini'
+              }
+              className={`px-4 py-2 rounded-full font-mono text-xs flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border disabled:opacity-45 disabled:cursor-not-allowed ${
+                showInsightsPanel
+                  ? 'bg-amber-600/15 dark:bg-amber-500/20 border-amber-700/40 dark:border-amber-400 text-amber-900 dark:text-amber-200'
+                  : 'bg-[#f4efe4] dark:bg-stone-950 border-amber-800/25 dark:border-amber-500/35 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800'
+              }`}
+            >
+              {isLoadingInsights ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-700 dark:text-amber-400" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+              )}
+              <span>{showInsightsPanel ? 'Hide Insights' : 'View Insights'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => onNavigateTab('reading')}
-              className="px-4 py-2 rounded-full bg-amber-500 text-stone-950 font-medium text-xs uppercase tracking-wider hover:brightness-110 transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="px-4 py-2 rounded-full bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-medium text-xs uppercase tracking-wider hover:brightness-110 transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0"
             >
               <Compass className="w-3.5 h-3.5" />
               <span>New Reading</span>
@@ -352,29 +638,29 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmClear(true)}
-                className="px-4 py-2 rounded-full bg-stone-900 border border-amber-500/20 text-stone-300 hover:text-rose-300 hover:border-rose-500/30 font-mono text-xs transition-colors whitespace-nowrap shrink-0"
+                className="px-4 py-2 rounded-full bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/20 text-stone-700 dark:text-stone-300 hover:text-rose-700 dark:hover:text-rose-300 hover:border-rose-500/30 font-mono text-xs transition-colors whitespace-nowrap shrink-0"
               >
                 Clear Log
               </button>
             )}
 
             {confirmClear && (
-              <div className="flex items-center gap-2 bg-stone-900 border border-rose-500/40 rounded-full px-3 py-1">
-                <span className="text-[11px] font-mono text-rose-300">Clear all?</span>
+              <div className="flex items-center gap-2 bg-rose-50 dark:bg-stone-900 border border-rose-500/40 rounded-full px-3 py-1">
+                <span className="text-[11px] font-mono text-rose-700 dark:text-rose-300">Clear all?</span>
                 <button
                   type="button"
                   onClick={() => {
                     onClearHistory();
                     setConfirmClear(false);
                   }}
-                  className="text-[11px] font-mono font-semibold text-rose-200 hover:underline px-1.5"
+                  className="text-[11px] font-mono font-semibold text-rose-800 dark:text-rose-200 hover:underline px-1.5"
                 >
                   Confirm
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
-                  className="text-[11px] font-mono text-stone-400 hover:text-amber-200 px-1.5"
+                  className="text-[11px] font-mono text-stone-600 dark:text-stone-400 hover:text-amber-800 dark:hover:text-amber-200 px-1.5"
                 >
                   Cancel
                 </button>
@@ -383,8 +669,207 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           </div>
         </div>
 
+        {/* Gemini Spiritual Journey Insights Panel */}
+        {showInsightsPanel && (
+          <div
+            role="region"
+            aria-label="Spiritual Journey Insights"
+            className="rounded-3xl bg-white/95 dark:bg-stone-900/90 border border-amber-700/30 dark:border-amber-500/35 p-6 sm:p-8 space-y-6 shadow-xl shadow-stone-900/5 dark:shadow-none animate-fadeIn"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-4 border-b border-amber-800/15 dark:border-amber-500/20">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-amber-700 dark:text-amber-400">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Gemini Spiritual Journey Analysis</span>
+                </div>
+                <h3 className="font-serif text-2xl sm:text-3xl font-normal text-stone-900 dark:text-amber-100">
+                  Your Tarot Patterns Over Time
+                </h3>
+                {insightsData && (
+                  <p className="text-xs font-mono text-stone-600 dark:text-stone-400">
+                    Synthesized across {insightsData.analyzedCount}{' '}
+                    {insightsData.analyzedCount === 1 ? 'saved reading' : 'saved readings'} ·{' '}
+                    {insightsData.dateRangeLabel}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {insightsData && !isLoadingInsights && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleCopyInsights}
+                      className="px-3.5 py-1.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 flex items-center gap-1.5"
+                    >
+                      {copiedInsights ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                      )}
+                      <span>{copiedInsights ? 'Copied!' : 'Copy Summary'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => void handleFetchInsights(true)}
+                      className="px-3.5 py-1.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 flex items-center gap-1.5"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                      <span>Refresh</span>
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowInsightsPanel(false)}
+                  aria-label="Close insights panel"
+                  className="p-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/20 text-stone-600 dark:text-stone-400 hover:text-amber-900 dark:hover:text-amber-200"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {isLoadingInsights ? (
+              <div className="py-10 text-center space-y-3">
+                <div className="w-12 h-12 rounded-full bg-amber-500/15 border border-amber-700/30 dark:border-amber-500/35 flex items-center justify-center mx-auto">
+                  <RefreshCw className="w-5 h-5 text-amber-700 dark:text-amber-300 animate-spin" />
+                </div>
+                <p className="font-serif text-lg text-stone-900 dark:text-amber-100">
+                  Tracing archetypal threads across {readingHistory.length}{' '}
+                  {readingHistory.length === 1 ? 'reading' : 'readings'}...
+                </p>
+                <p className="text-xs font-mono text-stone-600 dark:text-stone-400">
+                  Analyzing recurring cards, elemental shifts, moods, and spiritual milestones with Gemini.
+                </p>
+              </div>
+            ) : insightsError ? (
+              <div className="p-5 rounded-2xl bg-rose-50 dark:bg-rose-950/70 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <span className="block font-mono text-xs font-semibold text-rose-900 dark:text-rose-200">
+                      Unable to Generate Journey Insights
+                    </span>
+                    <p className="text-xs text-rose-800 dark:text-rose-200/90 font-light">
+                      {insightsError}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleFetchInsights(true)}
+                  className="px-4 py-2 rounded-full bg-rose-700 dark:bg-rose-500 text-white dark:text-stone-950 font-mono text-xs font-semibold hover:brightness-110 shrink-0"
+                >
+                  Retry Analysis
+                </button>
+              </div>
+            ) : insightsData ? (
+              <div className="space-y-6">
+                {/* Deterministic Pattern Metrics Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/15 dark:border-amber-500/20">
+                    <span className="block text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400">
+                      Most Drawn Card
+                    </span>
+                    <span className="mt-1 block font-serif text-base font-medium text-stone-900 dark:text-amber-100 truncate">
+                      {insightsData.topCards[0]
+                        ? `${insightsData.topCards[0].name} (${insightsData.topCards[0].count}×)`
+                        : 'Diverse Draws'}
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/15 dark:border-amber-500/20">
+                    <span className="block text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400">
+                      Dominant Energy
+                    </span>
+                    <span className="mt-1 block font-serif text-base font-medium text-stone-900 dark:text-amber-100">
+                      {insightsData.dominantElement}
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/15 dark:border-amber-500/20">
+                    <span className="block text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400">
+                      Orientation Balance
+                    </span>
+                    <span className="mt-1 block font-serif text-base font-medium text-stone-900 dark:text-amber-100 tabular-nums">
+                      {insightsData.uprightPercentage}% Upright
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/15 dark:border-amber-500/20">
+                    <span className="block text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400">
+                      Frequent State of Mind
+                    </span>
+                    <span className="mt-1 block font-serif text-base font-medium text-stone-900 dark:text-amber-100 truncate">
+                      {insightsData.topMood || 'Open Reflection'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Spiritual Journey Narrative */}
+                <div className="space-y-2.5">
+                  <span className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 block">
+                    Spiritual Journey Over Time
+                  </span>
+                  <div className="text-sm sm:text-[15px] text-stone-800 dark:text-stone-200 font-light leading-relaxed whitespace-pre-line max-w-4xl">
+                    {insightsData.journeySummary}
+                  </div>
+                </div>
+
+                {/* Recurring Archetypes & Patterns */}
+                {insightsData.recurringMotifs.length > 0 && (
+                  <div className="space-y-3">
+                    <span className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 block">
+                      Recurring Patterns & Archetypes
+                    </span>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                      {insightsData.recurringMotifs.map((item, idx) => (
+                        <div
+                          key={idx}
+                          className="p-4 rounded-2xl bg-[#f4efe4]/80 dark:bg-stone-950/75 border border-amber-800/15 dark:border-amber-500/20 space-y-1.5"
+                        >
+                          <h4 className="font-serif text-base font-medium text-stone-900 dark:text-amber-100">
+                            {item.motif}
+                          </h4>
+                          <p className="text-xs text-stone-700 dark:text-stone-300 font-light leading-relaxed">
+                            {item.detail}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Emotional Arc + Next Chapter Guidance */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-2 border-t border-amber-800/15 dark:border-amber-500/15">
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#f4efe4]/70 dark:bg-stone-950/60 border border-amber-800/15 dark:border-amber-500/20 space-y-1.5">
+                    <span className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 block">
+                      Emotional & Intention Arc
+                    </span>
+                    <p className="text-sm text-stone-800 dark:text-stone-200 font-light leading-relaxed">
+                      {insightsData.emotionalArc}
+                    </p>
+                  </div>
+
+                  <div className="p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-700/25 dark:border-amber-500/30 space-y-1.5">
+                    <span className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 block">
+                      Ankita Swami's Next-Chapter Guidance
+                    </span>
+                    <p className="font-serif text-base italic text-stone-900 dark:text-amber-100 leading-relaxed">
+                      "{insightsData.nextChapterGuidance}"
+                    </p>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        )}
+
         {/* Filter & Chronological Sort Controls */}
-        <div className="flex flex-col md:flex-row gap-3 justify-between items-stretch md:items-center bg-stone-900/75 p-4 rounded-2xl border border-amber-500/20">
+        <div className="flex flex-col md:flex-row gap-3 justify-between items-stretch md:items-center bg-white/95 dark:bg-stone-900/75 p-4 rounded-2xl border border-amber-800/15 dark:border-amber-500/20 shadow-sm dark:shadow-none">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { id: 'all', label: `All (${readingHistory.length})` },
@@ -397,8 +882,8 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                 onClick={() => setFilterType(tab.id as 'all' | 'spreads' | 'daily')}
                 className={`px-3.5 py-1.5 rounded-lg text-xs font-mono transition-colors whitespace-nowrap shrink-0 ${
                   filterType === tab.id
-                    ? 'bg-amber-500 text-stone-950 font-semibold'
-                    : 'text-stone-300 hover:text-amber-100 hover:bg-stone-800'
+                    ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-semibold'
+                    : 'text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-100 hover:bg-[#f4efe4] dark:hover:bg-stone-800'
                 }`}
               >
                 {tab.label}
@@ -408,20 +893,20 @@ export const UserProfile: React.FC<UserProfileProps> = ({
 
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
             <div className="relative flex-1 sm:w-64">
-              <Search className="w-3.5 h-3.5 text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search card or intention..."
-                className="w-full pl-9 pr-8 py-2 rounded-xl bg-stone-950 border border-amber-500/25 text-xs text-amber-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                placeholder="Search card, intention, or #tag..."
+                className="w-full pl-9 pr-8 py-2 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-xs text-stone-900 dark:text-amber-100 placeholder-stone-500 focus:outline-none focus:border-amber-600 dark:focus:border-amber-400"
               />
               {searchTerm && (
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
                   aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-400 hover:text-amber-200"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-stone-500 dark:text-stone-400 hover:text-amber-800 dark:hover:text-amber-200"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -431,25 +916,113 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             <button
               type="button"
               onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
-              className="px-3.5 py-2 rounded-xl bg-stone-950 border border-amber-500/25 text-xs font-mono text-amber-200 hover:bg-stone-800 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+              className="px-3.5 py-2 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
             >
-              <ArrowUpDown className="w-3.5 h-3.5 text-amber-400" />
+              <ArrowUpDown className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
               <span>{sortOrder === 'newest' ? 'Newest First' : 'Oldest First'}</span>
             </button>
           </div>
         </div>
 
+        {/* Tag Filter Bar */}
+        {availableTags.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3 rounded-2xl bg-white/80 dark:bg-stone-900/55 border border-amber-800/15 dark:border-amber-500/20">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400 mr-1">
+              <Tag className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+              <span>Filter by Tag:</span>
+            </span>
+
+            <button
+              type="button"
+              onClick={() => setSelectedTagFilter(null)}
+              aria-pressed={selectedTagFilter === null}
+              className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-colors whitespace-nowrap shrink-0 ${
+                selectedTagFilter === null
+                  ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-semibold'
+                  : 'text-stone-700 dark:text-stone-300 hover:bg-[#f4efe4] dark:hover:bg-stone-800'
+              }`}
+            >
+              All Tags
+            </button>
+
+            {availableTags.map(({ tag, count }) => {
+              const isSelected = selectedTagFilter === tag;
+              return (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => setSelectedTagFilter(isSelected ? null : tag)}
+                  aria-pressed={isSelected}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-mono border transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                    isSelected
+                      ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 border-amber-700 dark:border-amber-400 font-semibold'
+                      : 'bg-[#f4efe4] dark:bg-stone-950 border-amber-800/15 dark:border-amber-500/20 text-amber-900 dark:text-amber-200 hover:border-amber-600 dark:hover:border-amber-400'
+                  }`}
+                >
+                  {formatTagLabel(tag)} · {count}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {(selectedMoodFilter || selectedTagFilter) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-700/25 dark:border-amber-500/30 text-xs font-mono text-amber-900 dark:text-amber-200">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+              <span>
+                Filtered ({filteredReadings.length}{' '}
+                {filteredReadings.length === 1 ? 'entry' : 'entries'}):
+              </span>
+              {selectedMoodFilter && (
+                <span>
+                  Mood <strong>{selectedMoodFilter}</strong>
+                </span>
+              )}
+              {selectedMoodFilter && selectedTagFilter && (
+                <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+              )}
+              {selectedTagFilter && (
+                <span>
+                  Tag <strong>{formatTagLabel(selectedTagFilter)}</strong>
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              {selectedMoodFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedMoodFilter(null)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/80 dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 hover:bg-[#f4efe4] dark:hover:bg-stone-800"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Clear Mood</span>
+                </button>
+              )}
+              {selectedTagFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTagFilter(null)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/80 dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 hover:bg-[#f4efe4] dark:hover:bg-stone-800"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Clear Tag</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Chronological Timeline List */}
         {filteredReadings.length === 0 ? (
-          <div className="rounded-3xl bg-stone-900/60 border border-amber-500/20 p-12 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto">
-              <Sparkles className="w-5 h-5 text-amber-300" />
+          <div className="rounded-3xl bg-white/95 dark:bg-stone-900/60 border border-amber-800/15 dark:border-amber-500/20 p-12 text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-amber-500/10 border border-amber-700/25 dark:border-amber-500/30 flex items-center justify-center mx-auto">
+              <Sparkles className="w-5 h-5 text-amber-700 dark:text-amber-300" />
             </div>
             <div className="space-y-1 max-w-md mx-auto">
-              <h3 className="font-serif text-xl text-amber-100">
+              <h3 className="font-serif text-xl text-stone-900 dark:text-amber-100">
                 {readingHistory.length === 0 ? 'No Readings Recorded Yet' : 'No Matching Readings'}
               </h3>
-              <p className="text-xs text-stone-400 font-light leading-relaxed">
+              <p className="text-xs text-stone-600 dark:text-stone-400 font-light leading-relaxed">
                 {readingHistory.length === 0
                   ? 'Every tarot spread you draw in the Reading Room and every Daily Card draw is logged here chronologically.'
                   : 'Try clearing your search query or switching your filter category.'}
@@ -461,14 +1034,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigateTab('reading')}
-                    className="px-5 py-2.5 rounded-full bg-amber-500 text-stone-950 font-medium text-xs uppercase tracking-wider hover:brightness-110"
+                    className="px-5 py-2.5 rounded-full bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-medium text-xs uppercase tracking-wider hover:brightness-110"
                   >
                     Open Reading Room
                   </button>
                   <button
                     type="button"
                     onClick={() => onNavigateTab('overview')}
-                    className="px-5 py-2.5 rounded-full bg-stone-950 border border-amber-500/30 text-amber-200 text-xs uppercase tracking-wider hover:bg-stone-800"
+                    className="px-5 py-2.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs uppercase tracking-wider hover:bg-amber-100/70 dark:hover:bg-stone-800"
                   >
                     View Daily Card
                   </button>
@@ -479,8 +1052,10 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                   onClick={() => {
                     setSearchTerm('');
                     setFilterType('all');
+                    setSelectedMoodFilter(null);
+                    setSelectedTagFilter(null);
                   }}
-                  className="px-5 py-2 rounded-full bg-stone-950 border border-amber-500/30 text-amber-200 text-xs font-mono hover:bg-stone-800"
+                  className="px-5 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-mono hover:bg-amber-100/70 dark:hover:bg-stone-800"
                 >
                   Reset Filters
                 </button>
@@ -491,56 +1066,106 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           <div className="space-y-4">
             {filteredReadings.map((entry) => {
               const isExpanded = expandedId === entry.id;
+              const isEditingTags = editingTagsId === entry.id;
+              const entryTags = normalizeReadingTags(entry.tags);
               return (
                 <article
                   key={entry.id}
-                  className="rounded-2xl bg-stone-900/75 border border-amber-500/20 overflow-hidden transition-colors"
+                  className="rounded-2xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 overflow-hidden transition-colors shadow-sm dark:shadow-none"
                 >
                   {/* Entry Header Row */}
                   <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="space-y-1.5 min-w-0">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-amber-400/90">
+                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-amber-700 dark:text-amber-400/90">
                         <span className="inline-flex items-center gap-1.5 tabular-nums">
-                          <Calendar className="w-3.5 h-3.5 text-amber-400" />
+                          <Calendar className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
                           {formatTimestamp(entry.timestamp)}
                         </span>
-                        <span aria-hidden="true" className="text-stone-600">·</span>
+                        <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
                         <span>
                           {entry.drawnCards.length} {entry.drawnCards.length === 1 ? 'Card' : 'Cards'}
                         </span>
                         {entry.mood && (
                           <>
-                            <span aria-hidden="true" className="text-stone-600">·</span>
-                            <span className="text-amber-200">Mood: {entry.mood}</span>
+                            <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                            <span className="text-amber-900 dark:text-amber-200">Mood: {entry.mood}</span>
                           </>
                         )}
                         {entry.readingResponse && (
                           <>
-                            <span aria-hidden="true" className="text-stone-600">·</span>
-                            <span className="text-emerald-400">AI Synthesis Saved</span>
+                            <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                            <span className="text-emerald-700 dark:text-emerald-400">AI Synthesis Saved</span>
                           </>
                         )}
                       </div>
 
-                      <h3 className="font-serif text-xl font-medium text-amber-100">
+                      <h3 className="font-serif text-xl font-medium text-stone-900 dark:text-amber-100">
                         {entry.spreadName}
                       </h3>
 
                       {entry.question && (
-                        <p className="text-xs text-stone-300 font-light italic">
+                        <p className="text-xs text-stone-700 dark:text-stone-300 font-light italic">
                           Intention: "{entry.question}"
                         </p>
                       )}
 
                       {/* Inline Drawn Cards Summary */}
-                      <p className="text-xs font-mono text-stone-400 pt-0.5">
+                      <p className="text-xs font-mono text-stone-600 dark:text-stone-400 pt-0.5">
                         {entry.drawnCards
                           .map((c) => `${c.cardName}${c.isReversed ? ' (Reversed)' : ''}`)
                           .join(' · ')}
                       </p>
+
+                      {/* Clickable Entry Tags */}
+                      {entryTags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {entryTags.map((tag) => {
+                            const isFilteredByThisTag = selectedTagFilter === tag;
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() =>
+                                  setSelectedTagFilter(isFilteredByThisTag ? null : tag)
+                                }
+                                aria-pressed={isFilteredByThisTag}
+                                title={
+                                  isFilteredByThisTag
+                                    ? `Clear ${formatTagLabel(tag)} filter`
+                                    : `Filter history by ${formatTagLabel(tag)}`
+                                }
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-mono transition-colors border whitespace-nowrap shrink-0 ${
+                                  isFilteredByThisTag
+                                    ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 border-amber-700 dark:border-amber-400 font-semibold'
+                                    : 'bg-[#f4efe4] dark:bg-stone-950 border-amber-800/15 dark:border-amber-500/20 text-amber-800 dark:text-amber-300 hover:border-amber-600 dark:hover:border-amber-400'
+                                }`}
+                              >
+                                {formatTagLabel(tag)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingTagsId((prev) => (prev === entry.id ? null : entry.id))
+                        }
+                        aria-expanded={isEditingTags}
+                        aria-label={`Manage tags for ${entry.spreadName}`}
+                        className={`px-3 py-2 rounded-lg border text-xs font-mono flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+                          isEditingTags
+                            ? 'bg-amber-600/15 dark:bg-amber-500/20 border-amber-700/40 dark:border-amber-400 text-amber-900 dark:text-amber-200'
+                            : 'bg-[#f4efe4] dark:bg-stone-950 border-amber-800/20 dark:border-amber-500/20 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800'
+                        }`}
+                      >
+                        <Tag className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                        <span>{entryTags.length > 0 ? `Tags (${entryTags.length})` : 'Add Tags'}</span>
+                      </button>
+
                       <SocialShare
                         entry={entry}
                         verifiedUserId={verifiedUserId}
@@ -551,11 +1176,11 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                         type="button"
                         onClick={() => handleCopyEntry(entry)}
                         aria-label="Copy full reading text to clipboard"
-                        className="p-2 rounded-lg bg-stone-950 border border-amber-500/20 text-stone-300 hover:text-amber-200 transition-colors"
+                        className="p-2 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/20 text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-200 transition-colors"
                         title="Copy full reading text"
                       >
                         {copiedId === entry.id ? (
-                          <Check className="w-4 h-4 text-emerald-400" />
+                          <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         ) : (
                           <Copy className="w-4 h-4" />
                         )}
@@ -565,7 +1190,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                         type="button"
                         onClick={() => onDeleteReading(entry.id)}
                         aria-label="Remove reading from history"
-                        className="p-2 rounded-lg bg-stone-950 border border-amber-500/20 text-stone-400 hover:text-rose-300 hover:border-rose-500/30 transition-colors"
+                        className="p-2 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/20 text-stone-600 dark:text-stone-400 hover:text-rose-700 dark:hover:text-rose-300 hover:border-rose-500/30 transition-colors"
                         title="Delete entry"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -574,7 +1199,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                       <button
                         type="button"
                         onClick={() => setExpandedId(isExpanded ? null : entry.id)}
-                        className="px-3.5 py-2 rounded-lg bg-stone-950 border border-amber-500/30 text-amber-200 hover:bg-stone-800 text-xs font-mono flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                        className="px-3.5 py-2 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 text-xs font-mono flex items-center gap-1.5 whitespace-nowrap shrink-0"
                       >
                         <span>{isExpanded ? 'Hide Details' : 'View Reading'}</span>
                         {isExpanded ? (
@@ -586,41 +1211,52 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                     </div>
                   </div>
 
+                  {/* Inline Tag Editor Panel */}
+                  {isEditingTags && (
+                    <div className="px-5 sm:px-6 pb-5 border-t border-amber-800/10 dark:border-amber-500/15 pt-4 bg-[#f4efe4]/45 dark:bg-stone-950/35">
+                      <ReadingTagsEditor
+                        tags={entryTags}
+                        onChangeTags={(nextTags) => onUpdateReadingTags(entry.id, nextTags)}
+                        compact
+                      />
+                    </div>
+                  )}
+
                   {/* Expanded Details */}
                   {isExpanded && (
-                    <div className="px-5 sm:px-6 pb-6 pt-5 border-t border-amber-500/15 space-y-6 bg-stone-950/50 animate-fadeIn">
+                    <div className="px-5 sm:px-6 pb-6 pt-5 border-t border-amber-800/15 dark:border-amber-500/15 space-y-6 bg-[#f4efe4]/60 dark:bg-stone-950/50 animate-fadeIn">
                       {/* Cards Strip */}
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
                         {entry.drawnCards.map((c, idx) => (
                           <div key={idx} className="space-y-2">
-                            <div className="relative aspect-[3/5] rounded-xl overflow-hidden border border-amber-500/30 bg-stone-900">
+                            <div className="relative aspect-[3/5] rounded-xl overflow-hidden border border-amber-800/20 dark:border-amber-500/30 bg-stone-900">
                               <TarotCardArtwork
                                 src={c.image}
                                 alt={c.cardName}
+                                cardId={c.cardId}
                                 cardName={c.cardName}
                                 arcana={c.arcana}
                                 suit={c.suit}
                                 element={c.element}
                                 isReversed={c.isReversed}
                               />
-                              <div className="absolute inset-0 bg-gradient-to-t from-stone-950/70 via-transparent to-transparent pointer-events-none" />
                             </div>
                             <div className="space-y-0.5">
-                              <span className="block text-[11px] font-mono text-amber-400/90 truncate">
+                              <span className="block text-[11px] font-mono text-amber-700 dark:text-amber-400/90 truncate">
                                 {c.positionTitle}
                               </span>
-                              <span className="block font-serif text-sm text-amber-100 leading-tight">
+                              <span className="block font-serif text-sm text-stone-900 dark:text-amber-100 leading-tight">
                                 {c.cardName}
                               </span>
-                              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-stone-400">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-mono text-stone-600 dark:text-stone-400">
                                 {c.isReversed ? (
                                   <>
-                                    <Moon className="w-3 h-3 text-amber-400" />
+                                    <Moon className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                                     <span>Reversed</span>
                                   </>
                                 ) : (
                                   <>
-                                    <Sun className="w-3 h-3 text-amber-400" />
+                                    <Sun className="w-3 h-3 text-amber-700 dark:text-amber-400" />
                                     <span>Upright</span>
                                   </>
                                 )}
@@ -632,36 +1268,36 @@ export const UserProfile: React.FC<UserProfileProps> = ({
 
                       {/* Interpretation or AI Synthesis */}
                       {entry.readingResponse ? (
-                        <div className="space-y-4 pt-2 border-t border-amber-500/15">
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-amber-300">
+                        <div className="space-y-4 pt-2 border-t border-amber-800/15 dark:border-amber-500/15">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-mono text-amber-800 dark:text-amber-300">
                             <span className="uppercase tracking-wider">Key Themes:</span>
                             <span>{entry.readingResponse.keyThemes.join(' · ')}</span>
                           </div>
 
-                          <div className="text-sm text-stone-200 font-light leading-relaxed whitespace-pre-line max-w-4xl">
+                          <div className="text-sm text-stone-800 dark:text-stone-200 font-light leading-relaxed whitespace-pre-line max-w-4xl">
                             {entry.readingResponse.reading}
                           </div>
 
                           <div className="pt-2 space-y-1">
-                            <span className="text-xs font-mono uppercase tracking-widest text-amber-300 block">
+                            <span className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 block">
                               Ankita Swami's Blessing
                             </span>
-                            <p className="font-serif text-base italic text-amber-100">
+                            <p className="font-serif text-base italic text-stone-900 dark:text-amber-100">
                               "{entry.readingResponse.ankitaBlessing}"
                             </p>
                           </div>
                         </div>
                       ) : entry.dailyInterpretation ? (
-                        <div className="space-y-2 pt-2 border-t border-amber-500/15">
-                          <span className="text-xs font-mono uppercase tracking-widest text-amber-300 block">
+                        <div className="space-y-2 pt-2 border-t border-amber-800/15 dark:border-amber-500/15">
+                          <span className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 block">
                             Daily Guidance Interpretation
                           </span>
-                          <p className="text-sm text-stone-200 font-light leading-relaxed max-w-4xl">
+                          <p className="text-sm text-stone-800 dark:text-stone-200 font-light leading-relaxed max-w-4xl">
                             {entry.dailyInterpretation}
                           </p>
                         </div>
                       ) : (
-                        <div className="pt-2 border-t border-amber-500/15 text-xs text-stone-400 font-light">
+                        <div className="pt-2 border-t border-amber-800/15 dark:border-amber-500/15 text-xs text-stone-600 dark:text-stone-400 font-light">
                           Cards were drawn for this spread without running an AI narrative synthesis.
                         </div>
                       )}

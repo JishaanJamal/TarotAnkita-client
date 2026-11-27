@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -13,6 +13,18 @@
       property="og:description"
       content="Explore the 350 GSM European linen 78-card Ankita Swami Tarot Deck, draw your daily guidance card, and experience AI-assisted readings."
     />
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('ankita_ui_theme_v1_active');
+          if (mode === 'celestial') {
+            document.documentElement.classList.remove('dark');
+          } else {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -20,7 +32,7 @@
       rel="stylesheet"
     />
   </head>
-  <body>
+  <body class="bg-[#faf7f0] text-stone-900 dark:bg-stone-950 dark:text-amber-50 antialiased transition-colors duration-200">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

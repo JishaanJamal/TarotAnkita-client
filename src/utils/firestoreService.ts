@@ -21,7 +21,9 @@ import {
   ReadingResponse,
   StaffGrant,
   StaffRoleType,
+  UiThemeMode,
 } from '../types';
+import { normalizeReadingTags } from './readingTags';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'jamal.ahmed2@gmail.com';
 export const OWNER_GRANT_DOC_ID = 'ankita_swami_owner';
@@ -37,10 +39,15 @@ function normalizeThemeId(themeId?: string): string {
   return themeId && VALID_THEMES.has(themeId) ? themeId : 'classic-gold';
 }
 
+function normalizeUiTheme(uiTheme?: unknown): UiThemeMode {
+  return uiTheme === 'celestial' ? 'celestial' : 'stone';
+}
+
 export async function syncUserProfile(
   fbUser: FirebaseUser,
-  preferredThemeId?: string
-): Promise<{ selectedThemeId: string }> {
+  preferredThemeId?: string,
+  preferredUiTheme?: UiThemeMode
+): Promise<{ selectedThemeId: string; uiTheme: UiThemeMode }> {
   const path = `users/${fbUser.uid}`;
   const userRef = doc(db, 'users', fbUser.uid);
 
@@ -51,21 +58,24 @@ export async function syncUserProfile(
 
     if (!snap.exists()) {
       const theme = normalizeThemeId(preferredThemeId);
+      const uiTheme = normalizeUiTheme(preferredUiTheme);
       await setDoc(userRef, {
         uid: fbUser.uid,
         displayName,
         email,
         selectedThemeId: theme,
+        uiTheme,
         memberSince: new Date().getFullYear().toString(),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
-      return { selectedThemeId: theme };
+      return { selectedThemeId: theme, uiTheme };
     }
 
     const existing = snap.data();
     const resolvedTheme = normalizeThemeId(existing?.selectedThemeId || preferredThemeId);
-    return { selectedThemeId: resolvedTheme };
+    const resolvedUiTheme = normalizeUiTheme(existing?.uiTheme || preferredUiTheme);
+    return { selectedThemeId: resolvedTheme, uiTheme: resolvedUiTheme };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -76,6 +86,21 @@ export async function updateUserThemePreference(uid: string, themeId: string): P
   try {
     await updateDoc(doc(db, 'users', uid), {
       selectedThemeId: normalizeThemeId(themeId),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserUiThemePreference(
+  uid: string,
+  uiTheme: UiThemeMode
+): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    await updateDoc(doc(db, 'users', uid), {
+      uiTheme: normalizeUiTheme(uiTheme),
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -386,6 +411,7 @@ export async function loadUserReadings(uid: string): Promise<ReadingHistoryEntry
             ankitaBlessing: String(d.ankitaBlessing || ''),
           }
         : undefined;
+      const normalizedTags = normalizeReadingTags(d.tags);
       return {
         id: String(d.id || docSnap.id),
         timestamp: String(d.timestamp || ''),
@@ -393,6 +419,7 @@ export async function loadUserReadings(uid: string): Promise<ReadingHistoryEntry
         spreadName: String(d.spreadName || ''),
         mood: d.mood ? String(d.mood) : undefined,
         question: d.question ? String(d.question) : undefined,
+        tags: normalizedTags.length > 0 ? normalizedTags : undefined,
         drawnCards: Array.isArray(d.drawnCards) ? d.drawnCards : [],
         readingResponse,
         dailyInterpretation: d.dailyInterpretation ? String(d.dailyInterpretation) : undefined,
@@ -419,6 +446,8 @@ export async function saveUserReading(uid: string, entry: ReadingHistoryEntry): 
     };
     if (entry.mood) payload.mood = entry.mood.slice(0, 60);
     if (entry.question) payload.question = entry.question.slice(0, 600);
+    const normalizedTags = normalizeReadingTags(entry.tags);
+    if (normalizedTags.length > 0) payload.tags = normalizedTags;
     if (entry.dailyInterpretation) {
       payload.dailyInterpretation = entry.dailyInterpretation.slice(0, 2500);
     }
@@ -450,6 +479,23 @@ export async function updateUserReadingSynthesis(
     };
     if (mood) updatePayload.mood = mood.slice(0, 60);
     await updateDoc(doc(db, `users/${uid}/readings`, safeId), updatePayload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateUserReadingTags(
+  uid: string,
+  readingId: string,
+  tags: string[]
+): Promise<void> {
+  const safeId = readingId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `users/${uid}/readings/${safeId}`;
+  try {
+    await updateDoc(doc(db, `users/${uid}/readings`, safeId), {
+      tags: normalizeReadingTags(tags),
+      updatedAt: serverTimestamp(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

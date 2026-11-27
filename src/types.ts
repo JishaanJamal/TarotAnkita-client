@@ -166,10 +166,32 @@ export interface ReadingHistoryEntry {
   spreadName: string;
   mood?: string;
   question?: string;
+  tags?: string[];
   drawnCards: ReadingHistoryCard[];
   readingResponse?: ReadingResponse;
   dailyInterpretation?: string;
 }
+
+export interface ReadingInsightMotif {
+  motif: string;
+  detail: string;
+}
+
+export interface ReadingHistoryInsights {
+  journeySummary: string;
+  recurringMotifs: ReadingInsightMotif[];
+  emotionalArc: string;
+  nextChapterGuidance: string;
+  analyzedCount: number;
+  dateRangeLabel: string;
+  topCards: { name: string; count: number }[];
+  dominantElement: string;
+  topMood: string | null;
+  uprightPercentage: number;
+  generatedAt: string;
+}
+
+export type UiThemeMode = 'stone' | 'celestial';
 
 export interface CardBackTheme {
   id: string;

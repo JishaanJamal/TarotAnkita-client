@@ -31,6 +31,14 @@
             "astral-crimson"
           ]
         },
+        "uiTheme": {
+          "type": "string",
+          "enum": [
+            "stone",
+            "celestial"
+          ],
+          "description": "Global UI theme mode preference ('stone' dark mode or 'celestial' light mode)."
+        },
         "memberSince": {
           "type": "string",
           "minLength": 4,
@@ -119,6 +127,10 @@
         "dailyInterpretation": {
           "type": "string",
           "maxLength": 2500
+        },
+        "tags": {
+          "type": "array",
+          "description": "Up to 8 normalized categorization tags (e.g., career, relationships, growth)."
         },
         "createdAt": {
           "type": "string",

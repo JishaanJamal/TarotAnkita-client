@@ -5,6 +5,7 @@ import {
   DailyCardDraw,
   ReadingHistoryEntry,
   TarotCard,
+  UiThemeMode,
   User,
 } from '../types';
 
@@ -213,4 +214,38 @@ export function saveCardBackTheme(userId: string | undefined, themeId: string): 
   } catch {
     // Ignore storage quota errors
   }
+}
+
+const UI_THEME_PREFIX = 'ankita_ui_theme_v1_';
+const UI_THEME_ACTIVE_KEY = 'ankita_ui_theme_v1_active';
+
+export function loadUiTheme(userId?: string): UiThemeMode {
+  const key = `${UI_THEME_PREFIX}${userId || 'guest'}`;
+  try {
+    const val = localStorage.getItem(key) || localStorage.getItem(UI_THEME_ACTIVE_KEY);
+    return val === 'celestial' ? 'celestial' : 'stone';
+  } catch {
+    return 'stone';
+  }
+}
+
+export function saveUiTheme(userId: string | undefined, theme: UiThemeMode): void {
+  const key = `${UI_THEME_PREFIX}${userId || 'guest'}`;
+  try {
+    localStorage.setItem(key, theme);
+    localStorage.setItem(UI_THEME_ACTIVE_KEY, theme);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function applyDocumentUiTheme(theme: UiThemeMode): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (theme === 'stone') {
+    root.classList.add('dark');
+  } else {
+    root.classList.remove('dark');
+  }
+  root.dataset.uiTheme = theme;
 }

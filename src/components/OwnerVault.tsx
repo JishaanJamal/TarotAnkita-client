@@ -80,19 +80,19 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
 
   if (!user?.isLoggedIn || (staffRole !== 'owner' && staffRole !== 'admin')) {
     return (
-      <div className="max-w-3xl mx-auto py-16 px-4 sm:px-6 lg:px-8 text-amber-50">
-        <div className="rounded-3xl bg-stone-900/80 border border-amber-500/30 p-8 sm:p-12 text-center space-y-5 shadow-2xl">
-          <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center mx-auto">
-            <Lock className="w-7 h-7 text-amber-300" />
+      <div className="max-w-3xl mx-auto py-16 px-4 sm:px-6 lg:px-8 text-stone-900 dark:text-amber-50">
+        <div className="rounded-3xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/20 dark:border-amber-500/30 p-8 sm:p-12 text-center space-y-5 shadow-2xl">
+          <div className="w-14 h-14 rounded-full bg-amber-500/10 border border-amber-700/25 dark:border-amber-500/30 flex items-center justify-center mx-auto">
+            <Lock className="w-7 h-7 text-amber-700 dark:text-amber-300" />
           </div>
           <div className="space-y-2">
-            <span className="text-xs font-mono uppercase tracking-widest text-amber-400">
+            <span className="text-xs font-mono uppercase tracking-widest text-amber-700 dark:text-amber-400">
               Restricted Access
             </span>
-            <h1 className="font-serif text-3xl text-amber-100">
+            <h1 className="font-serif text-3xl text-stone-900 dark:text-amber-100">
               Website Owner & Admin Archive
             </h1>
-            <p className="text-sm text-stone-300 font-light leading-relaxed max-w-xl mx-auto">
+            <p className="text-sm text-stone-700 dark:text-stone-300 font-light leading-relaxed max-w-xl mx-auto">
               Complete card information, reading patterns, and what each card resembles are accessible exclusively to Website Owner <strong>Ankita Swami</strong> and Admin <strong>Jamal Ahmed</strong>.
             </p>
           </div>
@@ -142,20 +142,20 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
   };
 
   return (
-    <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8 space-y-10 text-amber-50">
+    <div className="max-w-7xl mx-auto py-12 px-4 sm:px-6 lg:px-8 space-y-10 text-stone-900 dark:text-amber-50">
       {/* Header */}
-      <div className="rounded-3xl bg-stone-900/80 border border-amber-500/30 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+      <div className="rounded-3xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/20 dark:border-amber-500/30 p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6 shadow-lg dark:shadow-none">
         <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-amber-400 uppercase tracking-widest">
-            <ShieldCheck className="w-4 h-4 text-amber-400" />
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-amber-700 dark:text-amber-400 uppercase tracking-widest">
+            <ShieldCheck className="w-4 h-4 text-amber-700 dark:text-amber-400" />
             <span>{staffRole === 'owner' ? 'Website Owner · Ankita Swami' : 'Admin · Jamal Ahmed'}</span>
-            <span aria-hidden="true" className="text-stone-600">·</span>
+            <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
             <span>Private Vault Unlocked</span>
           </div>
-          <h1 className="font-serif text-3xl sm:text-4xl font-normal text-amber-100">
+          <h1 className="font-serif text-3xl sm:text-4xl font-normal text-stone-900 dark:text-amber-100">
             Master Deck Lore, Reading Patterns & Card Resemblances
           </h1>
-          <p className="text-sm text-stone-300 font-light max-w-3xl">
+          <p className="text-sm text-stone-700 dark:text-stone-300 font-light max-w-3xl">
             Restricted deck-master knowledge base synced with Firestore. Visible solely to Website Owner Ankita Swami and Admin Jamal Ahmed.
           </p>
         </div>
@@ -176,7 +176,7 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
                 className={`px-4 py-2.5 rounded-full text-xs font-mono flex items-center gap-1.5 border transition-all whitespace-nowrap ${
                   active
                     ? 'bg-amber-500 text-stone-950 border-amber-400 font-semibold'
-                    : 'bg-stone-950 text-amber-200 border-amber-500/25 hover:bg-stone-800'
+                    : 'bg-[#f4efe4] dark:bg-stone-950 text-amber-900 dark:text-amber-200 border-amber-800/20 dark:border-amber-500/25 hover:bg-amber-100 dark:hover:bg-stone-800'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -188,7 +188,7 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
       </div>
 
       {isLoadingVault && (
-        <div className="rounded-2xl bg-stone-900/70 border border-amber-500/20 p-6 text-center text-xs font-mono text-amber-300">
+        <div className="rounded-2xl bg-white/90 dark:bg-stone-900/70 border border-amber-800/15 dark:border-amber-500/20 p-6 text-center text-xs font-mono text-amber-800 dark:text-amber-300">
           Syncing encrypted Owner & Admin lore vault from Firestore...
         </div>
       )}
@@ -200,37 +200,37 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
             {readingPatterns.map((pattern) => (
               <article
                 key={pattern.id}
-                className="rounded-2xl bg-stone-900/80 border border-amber-500/25 p-6 space-y-4 shadow-lg"
+                className="rounded-2xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/15 dark:border-amber-500/25 p-6 space-y-4 shadow-md dark:shadow-lg"
               >
                 <div className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-amber-400 uppercase tracking-wider">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono text-amber-700 dark:text-amber-400 uppercase tracking-wider">
                     <span>{pattern.category}</span>
-                    <span aria-hidden="true" className="text-stone-600">·</span>
+                    <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
                     <span>{pattern.spreadFocus}</span>
                   </div>
-                  <h2 className="font-serif text-xl text-amber-100">{pattern.title}</h2>
+                  <h2 className="font-serif text-xl text-stone-900 dark:text-amber-100">{pattern.title}</h2>
                 </div>
 
-                <div className="space-y-3 text-xs text-stone-300 font-light leading-relaxed">
-                  <div className="p-3.5 rounded-xl bg-stone-950/80 border border-amber-500/15 space-y-1">
-                    <span className="font-mono text-[11px] uppercase text-amber-300 block">
+                <div className="space-y-3 text-xs text-stone-700 dark:text-stone-300 font-light leading-relaxed">
+                  <div className="p-3.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950/80 border border-amber-800/15 dark:border-amber-500/15 space-y-1">
+                    <span className="font-mono text-[11px] uppercase text-amber-800 dark:text-amber-300 block">
                       Reading Pattern Mechanics
                     </span>
                     <p>{pattern.patternMechanism}</p>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-stone-950/80 border border-amber-500/15 space-y-1">
-                    <span className="font-mono text-[11px] uppercase text-amber-300 block">
+                  <div className="p-3.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950/80 border border-amber-800/15 dark:border-amber-500/15 space-y-1">
+                    <span className="font-mono text-[11px] uppercase text-amber-800 dark:text-amber-300 block">
                       Spread Signals
                     </span>
                     <p>{pattern.cardSignals}</p>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/25 space-y-1">
-                    <span className="font-mono text-[11px] uppercase text-amber-300 block">
+                  <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-700/20 dark:border-amber-500/25 space-y-1">
+                    <span className="font-mono text-[11px] uppercase text-amber-800 dark:text-amber-300 block">
                       What These Cards Resemble in Real Readings
                     </span>
-                    <p className="text-amber-100/90">{pattern.resemblanceGuidance}</p>
+                    <p className="text-stone-800 dark:text-amber-100/90">{pattern.resemblanceGuidance}</p>
                   </div>
                 </div>
               </article>
@@ -242,24 +242,24 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
       {/* Section 2: All 78 Cards Complete Information + Resemblances + Unique Card Backs */}
       {activeSection === 'cards' && (
         <section className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-stone-900/75 p-4 rounded-2xl border border-amber-500/20">
-            <p className="text-xs font-mono text-amber-300">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white/95 dark:bg-stone-900/75 p-4 rounded-2xl border border-amber-800/15 dark:border-amber-500/20 shadow-sm dark:shadow-none">
+            <p className="text-xs font-mono text-amber-800 dark:text-amber-300">
               Showing {filteredCards.length} of 78 Cards · Complete Information, Resemblance Lore & Unique Card Backs
             </p>
             <div className="relative w-full sm:w-80">
-              <Search className="w-4 h-4 text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-amber-700 dark:text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 placeholder="Filter cards, resemblance, lore..."
-                className="w-full pl-10 pr-8 py-2 rounded-full bg-stone-950 border border-amber-500/30 text-xs text-amber-100 placeholder-stone-500 focus:outline-none focus:border-amber-400"
+                className="w-full pl-10 pr-8 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs text-stone-900 dark:text-amber-100 placeholder-stone-500 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
               />
               {searchTerm && (
                 <button
                   type="button"
                   onClick={() => setSearchTerm('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-amber-200"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-amber-200"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -273,23 +273,25 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
               return (
                 <article
                   key={card.id}
-                  className="rounded-2xl bg-stone-900/80 border border-amber-500/25 p-5 sm:p-6 space-y-4"
+                  className="rounded-2xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/15 dark:border-amber-500/25 p-5 sm:p-6 space-y-4 shadow-sm dark:shadow-none"
                 >
                   <div className="flex flex-col sm:flex-row gap-4 items-start">
                     {/* Front & Unique Card Back Side-by-Side */}
                     <div className="flex gap-2.5 shrink-0">
-                      <div className="w-20 aspect-[3/5] rounded-lg overflow-hidden border border-amber-500/30">
+                      <div className="w-20 aspect-[3/5] rounded-lg overflow-hidden border border-amber-700/30 dark:border-amber-500/30">
                         <TarotCardArtwork
                           src={card.image}
                           alt={card.name}
+                          cardId={card.id}
                           cardName={card.name}
+                          number={card.number}
                           arcana={card.arcana}
                           suit={card.suit}
                           element={card.element}
                           compact
                         />
                       </div>
-                      <div className="w-20 aspect-[3/5] rounded-lg overflow-hidden border border-amber-400/50">
+                      <div className="w-20 aspect-[3/5] rounded-lg overflow-hidden border border-amber-600/50 dark:border-amber-400/50">
                         <TarotCardBack
                           card={card}
                           themeId={selectedThemeId}
@@ -301,17 +303,17 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
                     <div className="flex-1 space-y-1.5 min-w-0">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <span className="text-[10px] font-mono text-amber-400 uppercase tracking-wider block">
+                          <span className="text-[10px] font-mono text-amber-700 dark:text-amber-400 uppercase tracking-wider block">
                             {lore?.astrologicalCorrespondence || card.element || card.arcana}
                           </span>
-                          <h3 className="font-serif text-xl text-amber-100">{card.name}</h3>
+                          <h3 className="font-serif text-xl text-stone-900 dark:text-amber-100">{card.name}</h3>
                         </div>
 
                         {lore && (
                           <button
                             type="button"
                             onClick={() => setEditingLore({ ...lore })}
-                            className="px-3 py-1.5 rounded-full bg-stone-950 border border-amber-500/30 text-amber-200 hover:bg-stone-800 text-[11px] font-mono shrink-0"
+                            className="px-3 py-1.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-stone-800 text-[11px] font-mono shrink-0"
                           >
                             {savedCardId === card.id ? 'Saved' : 'Edit Lore'}
                           </button>
@@ -319,7 +321,7 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
                       </div>
 
                       {lore ? (
-                        <p className="text-[11px] font-mono text-stone-400">
+                        <p className="text-[11px] font-mono text-stone-600 dark:text-stone-400">
                           Cipher: {lore.cardBackCipher}
                         </p>
                       ) : (
@@ -329,33 +331,33 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
                   </div>
 
                   {lore && (
-                    <div className="space-y-3 text-xs text-stone-300 font-light leading-relaxed pt-2 border-t border-amber-500/15">
+                    <div className="space-y-3 text-xs text-stone-700 dark:text-stone-300 font-light leading-relaxed pt-2 border-t border-amber-800/15 dark:border-amber-500/15">
                       <div>
-                        <span className="font-mono text-[11px] uppercase text-amber-300 block mb-0.5">
+                        <span className="font-mono text-[11px] uppercase text-amber-800 dark:text-amber-300 block mb-0.5">
                           Complete Card Information
                         </span>
                         <p>{lore.completeInfo}</p>
                       </div>
 
                       <div>
-                        <span className="font-mono text-[11px] uppercase text-amber-300 block mb-0.5">
+                        <span className="font-mono text-[11px] uppercase text-amber-800 dark:text-amber-300 block mb-0.5">
                           What This Card Resembles
                         </span>
-                        <p className="text-amber-100/90">{lore.resembles}</p>
+                        <p className="text-stone-900 dark:text-amber-100/90">{lore.resembles}</p>
                       </div>
 
                       <div>
-                        <span className="font-mono text-[11px] uppercase text-amber-300 block mb-0.5">
+                        <span className="font-mono text-[11px] uppercase text-amber-800 dark:text-amber-300 block mb-0.5">
                           Symbolism & Imagery
                         </span>
                         <p>{lore.symbolism}</p>
                       </div>
 
-                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
-                        <span className="font-serif text-amber-300 italic block mb-0.5">
+                      <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-700/20 dark:border-amber-500/25">
+                        <span className="font-serif text-amber-900 dark:text-amber-300 italic block mb-0.5">
                           Ankita Swami's Commentary
                         </span>
-                        <p className="text-amber-100/90">{lore.ankitaCommentary}</p>
+                        <p className="text-stone-800 dark:text-amber-100/90">{lore.ankitaCommentary}</p>
                       </div>
                     </div>
                   )}
@@ -368,28 +370,28 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
 
       {/* Section 3: Owner & Admin Access Management */}
       {activeSection === 'access' && (
-        <section className="max-w-2xl rounded-3xl bg-stone-900/80 border border-amber-500/25 p-6 sm:p-8 space-y-6">
+        <section className="max-w-2xl rounded-3xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/15 dark:border-amber-500/25 p-6 sm:p-8 space-y-6 shadow-md dark:shadow-none">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 text-xs font-mono text-amber-400 uppercase tracking-widest">
+            <div className="flex items-center gap-2 text-xs font-mono text-amber-700 dark:text-amber-400 uppercase tracking-widest">
               <UserPlus className="w-3.5 h-3.5" />
               <span>Authorized Personnel Registry</span>
             </div>
-            <h2 className="font-serif text-2xl text-amber-100">
+            <h2 className="font-serif text-2xl text-stone-900 dark:text-amber-100">
               Website Owner & Admin Access Control
             </h2>
-            <p className="text-xs text-stone-300 font-light leading-relaxed">
+            <p className="text-xs text-stone-700 dark:text-stone-300 font-light leading-relaxed">
               Only two roles hold access to Complete Card Information, Reading Patterns, and Card Resemblances: Admin <strong>Jamal Ahmed</strong> (jamal.ahmed2@gmail.com) and Website Owner <strong>Ankita Swami</strong>. Configure Ankita Swami's verified Google email below so she unlocks full Owner privileges upon sign-in.
             </p>
           </div>
 
-          <div className="p-4 rounded-2xl bg-stone-950 border border-amber-500/20 space-y-2 text-xs font-mono">
+          <div className="p-4 rounded-2xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/15 dark:border-amber-500/20 space-y-2 text-xs font-mono">
             <div className="flex justify-between">
-              <span className="text-stone-400">Primary Admin:</span>
-              <span className="text-emerald-400">Jamal Ahmed · jamal.ahmed2@gmail.com</span>
+              <span className="text-stone-600 dark:text-stone-400">Primary Admin:</span>
+              <span className="text-emerald-700 dark:text-emerald-400">Jamal Ahmed · jamal.ahmed2@gmail.com</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-stone-400">Website Owner Grant:</span>
-              <span className="text-amber-200">
+              <span className="text-stone-600 dark:text-stone-400">Website Owner Grant:</span>
+              <span className="text-amber-900 dark:text-amber-200">
                 {ownerGrant?.email ? `${ownerGrant.displayName} · ${ownerGrant.email}` : 'Not configured yet'}
               </span>
             </div>
@@ -397,7 +399,7 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
 
           <form onSubmit={handleGrantSubmit} className="space-y-4">
             <div>
-              <label className="block text-[11px] font-mono uppercase text-amber-300 mb-1">
+              <label className="block text-[11px] font-mono uppercase text-amber-800 dark:text-amber-300 mb-1">
                 Website Owner Name
               </label>
               <input
@@ -405,12 +407,12 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
                 required
                 value={grantName}
                 onChange={(e) => setGrantName(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-stone-950 border border-amber-500/30 text-xs text-amber-100 focus:outline-none focus:border-amber-400"
+                className="w-full px-4 py-2.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs text-stone-900 dark:text-amber-100 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
               />
             </div>
 
             <div>
-              <label className="block text-[11px] font-mono uppercase text-amber-300 mb-1">
+              <label className="block text-[11px] font-mono uppercase text-amber-800 dark:text-amber-300 mb-1">
                 Ankita Swami's Verified Google Email
               </label>
               <input
@@ -419,20 +421,20 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
                 placeholder="ankita.swami@gmail.com"
                 value={grantEmail}
                 onChange={(e) => setGrantEmail(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl bg-stone-950 border border-amber-500/30 text-xs text-amber-100 placeholder-stone-600 focus:outline-none focus:border-amber-400"
+                className="w-full px-4 py-2.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs text-stone-900 dark:text-amber-100 placeholder-stone-500 dark:placeholder-stone-600 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
               />
             </div>
 
             {grantStatus && (
-              <div className="p-3 rounded-xl bg-emerald-950/70 border border-emerald-500/30 text-emerald-200 text-xs font-mono flex items-center gap-2">
-                <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-600/30 dark:border-emerald-500/30 text-emerald-900 dark:text-emerald-200 text-xs font-mono flex items-center gap-2">
+                <Check className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0" />
                 <span>{grantStatus}</span>
               </div>
             )}
 
             {grantError && (
-              <div className="p-3 rounded-xl bg-rose-950/80 border border-rose-500/30 text-rose-200 text-xs font-mono flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/80 border border-rose-500/30 text-rose-900 dark:text-rose-200 text-xs font-mono flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                 <span>{grantError}</span>
               </div>
             )}
@@ -453,67 +455,67 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
       {editingLore && (
         <div
           onClick={() => setEditingLore(null)}
-          className="fixed inset-0 z-50 bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+          className="fixed inset-0 z-50 bg-stone-900/65 dark:bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
         >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleSaveEditedLore}
-            className="relative w-full max-w-2xl rounded-3xl bg-stone-900 border border-amber-500/40 p-6 sm:p-8 space-y-4 shadow-2xl my-8"
+            className="relative w-full max-w-2xl rounded-3xl bg-[#faf7f0] dark:bg-stone-900 border border-amber-800/25 dark:border-amber-500/40 p-6 sm:p-8 space-y-4 shadow-2xl my-8 text-stone-900 dark:text-amber-50"
           >
             <button
               type="button"
               onClick={() => setEditingLore(null)}
-              className="absolute top-5 right-5 p-2 rounded-full bg-stone-950 text-stone-400 hover:text-amber-200 border border-amber-500/20"
+              className="absolute top-5 right-5 p-2 rounded-full bg-white dark:bg-stone-950 text-stone-600 dark:text-stone-400 hover:text-stone-900 dark:hover:text-amber-200 border border-amber-800/20 dark:border-amber-500/20"
             >
               <X className="w-4 h-4" />
             </button>
 
-            <h3 className="font-serif text-2xl text-amber-100">
+            <h3 className="font-serif text-2xl text-stone-900 dark:text-amber-100">
               Edit Restricted Lore · {editingLore.cardName}
             </h3>
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-mono uppercase text-amber-300 mb-1">Complete Card Information</label>
+                <label className="block font-mono uppercase text-amber-800 dark:text-amber-300 mb-1">Complete Card Information</label>
                 <textarea
                   rows={3}
                   required
                   value={editingLore.completeInfo}
                   onChange={(e) => setEditingLore({ ...editingLore, completeInfo: e.target.value })}
-                  className="w-full p-3 rounded-xl bg-stone-950 border border-amber-500/30 text-amber-100 focus:outline-none focus:border-amber-400"
+                  className="w-full p-3 rounded-xl bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-stone-900 dark:text-amber-100 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
                 />
               </div>
 
               <div>
-                <label className="block font-mono uppercase text-amber-300 mb-1">What This Card Resembles</label>
+                <label className="block font-mono uppercase text-amber-800 dark:text-amber-300 mb-1">What This Card Resembles</label>
                 <textarea
                   rows={3}
                   required
                   value={editingLore.resembles}
                   onChange={(e) => setEditingLore({ ...editingLore, resembles: e.target.value })}
-                  className="w-full p-3 rounded-xl bg-stone-950 border border-amber-500/30 text-amber-100 focus:outline-none focus:border-amber-400"
+                  className="w-full p-3 rounded-xl bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-stone-900 dark:text-amber-100 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
                 />
               </div>
 
               <div>
-                <label className="block font-mono uppercase text-amber-300 mb-1">Symbolism & Imagery</label>
+                <label className="block font-mono uppercase text-amber-800 dark:text-amber-300 mb-1">Symbolism & Imagery</label>
                 <textarea
                   rows={2}
                   required
                   value={editingLore.symbolism}
                   onChange={(e) => setEditingLore({ ...editingLore, symbolism: e.target.value })}
-                  className="w-full p-3 rounded-xl bg-stone-950 border border-amber-500/30 text-amber-100 focus:outline-none focus:border-amber-400"
+                  className="w-full p-3 rounded-xl bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-stone-900 dark:text-amber-100 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
                 />
               </div>
 
               <div>
-                <label className="block font-mono uppercase text-amber-300 mb-1">Ankita Swami's Commentary</label>
+                <label className="block font-mono uppercase text-amber-800 dark:text-amber-300 mb-1">Ankita Swami's Commentary</label>
                 <textarea
                   rows={2}
                   required
                   value={editingLore.ankitaCommentary}
                   onChange={(e) => setEditingLore({ ...editingLore, ankitaCommentary: e.target.value })}
-                  className="w-full p-3 rounded-xl bg-stone-950 border border-amber-500/30 text-amber-100 focus:outline-none focus:border-amber-400"
+                  className="w-full p-3 rounded-xl bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-stone-900 dark:text-amber-100 focus:outline-none focus:border-amber-500 dark:focus:border-amber-400"
                 />
               </div>
             </div>
@@ -522,7 +524,7 @@ export const OwnerVault: React.FC<OwnerVaultProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingLore(null)}
-                className="px-5 py-2.5 rounded-full bg-stone-950 border border-amber-500/30 text-stone-300 text-xs font-mono"
+                className="px-5 py-2.5 rounded-full bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-stone-700 dark:text-stone-300 text-xs font-mono"
               >
                 Cancel
               </button>

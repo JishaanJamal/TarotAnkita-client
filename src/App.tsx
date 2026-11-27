@@ -31,6 +31,7 @@ import {
   PrivilegedCardLore,
   ReadingPattern,
   StaffGrant,
+  UiThemeMode,
 } from './types';
 import {
   getOrCreateDailyCard,
@@ -42,6 +43,9 @@ import {
   saveAppointments,
   loadCardBackTheme,
   saveCardBackTheme,
+  loadUiTheme,
+  saveUiTheme,
+  applyDocumentUiTheme,
 } from './utils/tarotStorage';
 import {
   claimOwnerAccessWithGrant,
@@ -58,8 +62,11 @@ import {
   saveUserReading,
   syncUserProfile,
   updateUserReadingSynthesis,
+  updateUserReadingTags,
   updateUserThemePreference,
+  updateUserUiThemePreference,
 } from './utils/firestoreService';
+import { normalizeReadingTags } from './utils/readingTags';
 import { decodeReadingSnapshot } from './utils/readingPermalink';
 import { CARD_BACK_THEMES } from './data/cardBackThemes';
 import deckBoxImg from './assets/images/tarot_deck_box_1784722363335.jpg';
@@ -89,6 +96,7 @@ export default function App() {
   const [readingHistory, setReadingHistory] = useState<ReadingHistoryEntry[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [selectedThemeId, setSelectedThemeId] = useState<string>(() => loadCardBackTheme('guest'));
+  const [uiTheme, setUiTheme] = useState<UiThemeMode>(() => loadUiTheme('guest'));
 
   // Shared Reading Permalink Modal state
   const [sharedReading, setSharedReading] = useState<ReadingHistoryEntry | null>(null);
@@ -109,6 +117,11 @@ export default function App() {
     savePersistedCart(cartItems);
   }, [cartItems]);
 
+  // Keep HTML root class in sync with active UI theme ('stone' dark vs 'celestial' light)
+  useEffect(() => {
+    applyDocumentUiTheme(uiTheme);
+  }, [uiTheme]);
+
   // Listen to Firebase Auth state
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
@@ -126,9 +139,17 @@ export default function App() {
 
       try {
         const localTheme = loadCardBackTheme(fbUser.uid);
-        const { selectedThemeId: cloudTheme } = await syncUserProfile(fbUser, localTheme);
+        const localUiTheme = loadUiTheme(fbUser.uid);
+        const { selectedThemeId: cloudTheme, uiTheme: cloudUiTheme } = await syncUserProfile(
+          fbUser,
+          localTheme,
+          localUiTheme
+        );
         setSelectedThemeId(cloudTheme);
         saveCardBackTheme(fbUser.uid, cloudTheme);
+        setUiTheme(cloudUiTheme);
+        saveUiTheme(fbUser.uid, cloudUiTheme);
+        applyDocumentUiTheme(cloudUiTheme);
 
         const resolvedRole = await resolveVerifiedStaffRole(fbUser);
         setStaffRole(resolvedRole);
@@ -190,6 +211,7 @@ export default function App() {
         setDailyDraw(draw);
         setDailyCard(card);
         setSelectedThemeId(loadCardBackTheme(storageKey));
+        setUiTheme(loadUiTheme(storageKey));
       }
 
       if (uid && firebaseUser?.emailVerified) {
@@ -422,6 +444,27 @@ export default function App() {
     [firebaseUser]
   );
 
+  const handleUpdateReadingTags = useCallback(
+    (readingId: string, tags: string[]) => {
+      const normalized = normalizeReadingTags(tags);
+      setReadingHistory((prev) => {
+        const updated = prev.map((entry) =>
+          entry.id === readingId
+            ? { ...entry, tags: normalized.length > 0 ? normalized : undefined }
+            : entry
+        );
+        if (!firebaseUser?.uid) {
+          saveReadingHistory('guest', updated);
+        }
+        return updated;
+      });
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateUserReadingTags(firebaseUser.uid, readingId, normalized);
+      }
+    },
+    [firebaseUser]
+  );
+
   const handleDeleteReading = useCallback(
     (readingId: string) => {
       setReadingHistory((prev) => {
@@ -473,6 +516,19 @@ export default function App() {
       saveCardBackTheme(storageKey, themeId);
       if (firebaseUser?.uid && firebaseUser.emailVerified) {
         void updateUserThemePreference(firebaseUser.uid, themeId);
+      }
+    },
+    [firebaseUser]
+  );
+
+  const handleSelectUiTheme = useCallback(
+    (nextTheme: UiThemeMode) => {
+      const storageKey = firebaseUser?.uid || 'guest';
+      setUiTheme(nextTheme);
+      saveUiTheme(storageKey, nextTheme);
+      applyDocumentUiTheme(nextTheme);
+      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+        void updateUserUiThemePreference(firebaseUser.uid, nextTheme);
       }
     },
     [firebaseUser]
@@ -538,7 +594,7 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      <div className="min-h-screen bg-stone-950 font-sans text-amber-50 selection:bg-amber-500 selection:text-stone-950 flex flex-col justify-between">
+      <div className="min-h-screen bg-[#faf7f0] text-stone-900 dark:bg-stone-950 dark:text-amber-50 font-sans selection:bg-amber-500 selection:text-stone-950 flex flex-col justify-between transition-colors duration-200">
         <div>
           <DisclaimerBanner />
           <Header
@@ -548,6 +604,10 @@ export default function App() {
             setIsCartOpen={setIsCartOpen}
             user={user}
             staffRole={staffRole}
+            uiTheme={uiTheme}
+            onToggleUiTheme={() =>
+              handleSelectUiTheme(uiTheme === 'stone' ? 'celestial' : 'stone')
+            }
             setIsAuthModalOpen={(open) => {
               setAuthReason(null);
               setIsAuthModalOpen(open);
@@ -606,6 +666,7 @@ export default function App() {
                 onRequireLogin={handleRequireLogin}
                 onSaveReading={handleSaveReading}
                 onUpdateReading={handleUpdateReading}
+                onUpdateReadingTags={handleUpdateReadingTags}
               />
             )}
 
@@ -644,8 +705,11 @@ export default function App() {
                 staffRole={staffRole}
                 readingHistory={readingHistory}
                 selectedThemeId={selectedThemeId}
+                uiTheme={uiTheme}
                 onSelectTheme={handleSelectTheme}
+                onSelectUiTheme={handleSelectUiTheme}
                 onDeleteReading={handleDeleteReading}
+                onUpdateReadingTags={handleUpdateReadingTags}
                 onClearHistory={handleClearHistory}
                 onNavigateTab={handleSetActiveTab}
                 onOpenAuth={() => {

@@ -298,6 +298,244 @@ Give a clear, elegant, accurate answer, citing key information gathered from web
     }
   });
 
+  // API Route for Gemini Pattern Analysis across User Reading History
+  app.post('/api/reading-insights', async (req: Request, res: Response) => {
+    try {
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured on the server.',
+        });
+        return;
+      }
+
+      const { readings } = req.body ?? {};
+      if (!Array.isArray(readings) || readings.length === 0) {
+        res.status(400).json({ error: 'At least one saved reading is required to generate insights.' });
+        return;
+      }
+
+      const sanitizedReadings = readings
+        .slice(0, 100)
+        .map((r: any) => {
+          const drawnCards = Array.isArray(r?.drawnCards)
+            ? r.drawnCards.slice(0, 10).map((c: any) => ({
+                cardName: typeof c?.cardName === 'string' ? c.cardName.slice(0, 100).trim() : '',
+                positionTitle:
+                  typeof c?.positionTitle === 'string' ? c.positionTitle.slice(0, 100).trim() : 'Card',
+                isReversed: Boolean(c?.isReversed),
+                arcana: typeof c?.arcana === 'string' ? c.arcana.slice(0, 20).trim() : '',
+                suit: typeof c?.suit === 'string' ? c.suit.slice(0, 30).trim() : '',
+                element: typeof c?.element === 'string' ? c.element.slice(0, 40).trim() : '',
+              }))
+            : [];
+
+          return {
+            timestamp: typeof r?.timestamp === 'string' ? r.timestamp.slice(0, 40).trim() : '',
+            spreadType: typeof r?.spreadType === 'string' ? r.spreadType.slice(0, 40).trim() : 'spread',
+            spreadName:
+              typeof r?.spreadName === 'string' ? r.spreadName.slice(0, 120).trim() : 'Tarot Reading',
+            mood: typeof r?.mood === 'string' ? r.mood.slice(0, 60).trim() : '',
+            question: typeof r?.question === 'string' ? r.question.slice(0, 400).trim() : '',
+            drawnCards: drawnCards.filter((c: any) => Boolean(c.cardName)),
+            keyThemes: Array.isArray(r?.keyThemes)
+              ? r.keyThemes
+                  .filter((t: unknown): t is string => typeof t === 'string')
+                  .slice(0, 6)
+                  .map((t: string) => t.slice(0, 80).trim())
+              : [],
+            summarySnippet:
+              typeof r?.summarySnippet === 'string' ? r.summarySnippet.slice(0, 320).trim() : '',
+          };
+        })
+        .filter((r) => r.drawnCards.length > 0)
+        .sort((a, b) => {
+          const timeA = Date.parse(a.timestamp) || 0;
+          const timeB = Date.parse(b.timestamp) || 0;
+          return timeA - timeB;
+        });
+
+      if (sanitizedReadings.length === 0) {
+        res.status(400).json({ error: 'No valid drawn card entries found in reading history.' });
+        return;
+      }
+
+      // Compute deterministic statistical patterns across all readings
+      const cardCounts = new Map<string, number>();
+      const elementCounts = new Map<string, number>();
+      const moodCounts = new Map<string, number>();
+      let totalCards = 0;
+      let uprightCards = 0;
+      let majorArcanaCount = 0;
+
+      for (const entry of sanitizedReadings) {
+        if (entry.mood) {
+          moodCounts.set(entry.mood, (moodCounts.get(entry.mood) || 0) + 1);
+        }
+        for (const card of entry.drawnCards) {
+          totalCards += 1;
+          if (!card.isReversed) uprightCards += 1;
+          if (card.arcana === 'major') majorArcanaCount += 1;
+          cardCounts.set(card.cardName, (cardCounts.get(card.cardName) || 0) + 1);
+          const elementLabel = card.element || (card.suit ? card.suit : '');
+          if (elementLabel) {
+            elementCounts.set(elementLabel, (elementCounts.get(elementLabel) || 0) + 1);
+          }
+        }
+      }
+
+      const topCards = Array.from(cardCounts.entries())
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 4)
+        .map(([name, count]) => ({ name, count }));
+
+      const dominantElementEntry = Array.from(elementCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+      const dominantElement = dominantElementEntry
+        ? dominantElementEntry[0].charAt(0).toUpperCase() + dominantElementEntry[0].slice(1)
+        : 'Balanced';
+
+      const topMoodEntry = Array.from(moodCounts.entries()).sort((a, b) => b[1] - a[1])[0];
+      const topMood = topMoodEntry ? topMoodEntry[0] : null;
+      const uprightPercentage = totalCards > 0 ? Math.round((uprightCards / totalCards) * 100) : 100;
+
+      const validDates = sanitizedReadings
+        .map((r) => new Date(r.timestamp))
+        .filter((d) => !Number.isNaN(d.getTime()));
+      const formatShortDate = (d: Date) =>
+        d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      const dateRangeLabel =
+        validDates.length > 1
+          ? `${formatShortDate(validDates[0])} – ${formatShortDate(validDates[validDates.length - 1])}`
+          : validDates.length === 1
+          ? formatShortDate(validDates[0])
+          : 'Recent Sessions';
+
+      const timelineText = sanitizedReadings
+        .map((entry, idx) => {
+          const dateLabel = entry.timestamp ? entry.timestamp.slice(0, 10) : `Session ${idx + 1}`;
+          const cardsText = entry.drawnCards
+            .map(
+              (c: any) =>
+                `${c.cardName} (${c.isReversed ? 'Reversed' : 'Upright'}${c.positionTitle ? `, ${c.positionTitle}` : ''})`
+            )
+            .join('; ');
+          const parts = [
+            `#${idx + 1} [${dateLabel}] ${entry.spreadName}`,
+            entry.mood ? `Mood: ${entry.mood}` : '',
+            entry.question ? `Intention: "${entry.question}"` : '',
+            `Cards: ${cardsText}`,
+            entry.keyThemes.length > 0 ? `Themes: ${entry.keyThemes.join(', ')}` : '',
+            entry.summarySnippet ? `Note: ${entry.summarySnippet}` : '',
+          ].filter(Boolean);
+          return parts.join(' | ');
+        })
+        .join('\n');
+
+      const prompt = `
+Analyze the following seeker's complete chronological tarot reading history and synthesize an insightful, grounded reflection of their spiritual journey over time.
+
+Aggregate Statistics:
+- Total Readings Analyzed: ${sanitizedReadings.length}
+- Date Span: ${dateRangeLabel}
+- Total Cards Drawn: ${totalCards} (${uprightPercentage}% Upright, ${100 - uprightPercentage}% Reversed, ${majorArcanaCount} Major Arcana)
+- Most Frequent Cards: ${topCards.map((c) => `${c.name} (${c.count}x)`).join(', ')}
+- Dominant Element / Suit Energy: ${dominantElement}
+- Most Frequent Recorded Mood: ${topMood || 'Not recorded'}
+
+Chronological Reading Log (Earliest to Most Recent):
+${timelineText}
+
+Return structured JSON matching the schema:
+- "journeySummary": A warm, perceptive 2-to-3 paragraph synthesis tracing how the seeker's cards, themes, and inner questions have evolved across this timeline. Cite specific cards and progression from earlier readings to more recent ones.
+- "recurringMotifs": An array of 3 to 4 objects ({ "motif": short title, "detail": 1-2 sentence explanation }) highlighting concrete patterns (e.g., recurring cards, Major Arcana density, elemental dominance, upright vs. reversed shifts, or spread choices).
+- "emotionalArc": A 1-paragraph analysis of how their recorded moods, intentions, and emotional states have shifted or deepened over time.
+- "nextChapterGuidance": A grounded, empowering 2-to-3 sentence closing reflection and practical spiritual invitation from Ankita Swami for their next chapter.
+`;
+
+      const response = await ai.models.generateContent({
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          systemInstruction:
+            'You are Ankita Swami, creator of the 78-card Ankita Swami Tarot Deck. You analyze a seeker’s personal reading journal with warmth, psychological clarity, pattern-recognition rigor, and grounded spiritual wisdom. Base every observation strictly on the cards, moods, intentions, and dates provided in the log.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              journeySummary: {
+                type: Type.STRING,
+                description: 'Multi-paragraph narrative summarizing the spiritual journey over time.',
+              },
+              recurringMotifs: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    motif: { type: Type.STRING, description: 'Short pattern or archetype title.' },
+                    detail: { type: Type.STRING, description: 'Specific insight grounded in the readings.' },
+                  },
+                  required: ['motif', 'detail'],
+                },
+                description: 'Key recurring patterns, cards, or elemental motifs observed.',
+              },
+              emotionalArc: {
+                type: Type.STRING,
+                description: 'Analysis of mood and intention shifts across the timeline.',
+              },
+              nextChapterGuidance: {
+                type: Type.STRING,
+                description: 'Grounded, uplifting closing reflection and next-step guidance.',
+              },
+            },
+            required: ['journeySummary', 'recurringMotifs', 'emotionalArc', 'nextChapterGuidance'],
+          },
+        },
+      });
+
+      const responseText = response.text || '{}';
+      const parsed = extractSafeJson(responseText);
+
+      const journeySummary = typeof parsed.journeySummary === 'string' ? parsed.journeySummary.trim() : '';
+      const emotionalArc = typeof parsed.emotionalArc === 'string' ? parsed.emotionalArc.trim() : '';
+      const nextChapterGuidance =
+        typeof parsed.nextChapterGuidance === 'string' ? parsed.nextChapterGuidance.trim() : '';
+      const recurringMotifs = Array.isArray(parsed.recurringMotifs)
+        ? parsed.recurringMotifs
+            .filter(
+              (m: any) =>
+                m && typeof m.motif === 'string' && typeof m.detail === 'string' && m.motif.trim() && m.detail.trim()
+            )
+            .slice(0, 6)
+            .map((m: any) => ({ motif: m.motif.trim(), detail: m.detail.trim() }))
+        : [];
+
+      if (!journeySummary) {
+        res.status(502).json({ error: 'Received an empty insights response from the model.' });
+        return;
+      }
+
+      res.json({
+        journeySummary,
+        recurringMotifs,
+        emotionalArc,
+        nextChapterGuidance,
+        analyzedCount: sanitizedReadings.length,
+        dateRangeLabel,
+        topCards,
+        dominantElement,
+        topMood,
+        uprightPercentage,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      console.error('Error in /api/reading-insights:', err);
+      const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+      res.status(status).json({
+        error: 'Unable to analyze your reading history insights at this moment.',
+      });
+    }
+  });
+
   // Privileged Owner & Admin Vault Catalog (Restricted solely to Ankita Swami & Jamal Ahmed)
   app.get('/api/staff/vault-catalog', async (req: Request, res: Response) => {
     try {
