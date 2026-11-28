@@ -25,6 +25,7 @@ import {
   Tag,
   Lock,
   Mail,
+  Heart,
 } from 'lucide-react';
 import {
   auth,
@@ -39,6 +40,7 @@ import {
   sendPasswordResetEmail,
 } from '../firebase';
 import {
+  READING_MOODS,
   ReadingHistoryEntry,
   ReadingHistoryInsights,
   StaffRoleType,
@@ -92,7 +94,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   onPasswordLinked,
   onLogout,
 }) => {
-  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'mood-asc' | 'mood-desc'>('newest');
   const [filterType, setFilterType] = useState<'all' | 'spreads' | 'daily'>('all');
   const [selectedMoodFilter, setSelectedMoodFilter] = useState<string | null>(null);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
@@ -143,7 +145,11 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       setInsightsError(null);
       return;
     }
-    if (
+    if (selectedMoodFilter === '__no_mood__') {
+      if (!readingHistory.some((r) => !(r.mood || '').trim())) {
+        setSelectedMoodFilter(null);
+      }
+    } else if (
       selectedMoodFilter &&
       !readingHistory.some((r) => (r.mood || '').trim() === selectedMoodFilter)
     ) {
@@ -237,6 +243,23 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     setTimeout(() => setCopiedInsights(false), 2200);
   };
 
+  const { availableMoods, untaggedMoodCount } = useMemo(() => {
+    const counts = new Map<string, number>();
+    let untagged = 0;
+    for (const entry of readingHistory) {
+      const mood = (entry.mood || '').trim();
+      if (!mood) {
+        untagged += 1;
+      } else {
+        counts.set(mood, (counts.get(mood) || 0) + 1);
+      }
+    }
+    const moods = Array.from(counts.entries())
+      .map(([mood, count]) => ({ mood, count }))
+      .sort((a, b) => b.count - a.count || a.mood.localeCompare(b.mood));
+    return { availableMoods: moods, untaggedMoodCount: untagged };
+  }, [readingHistory]);
+
   const availableTags = useMemo(() => {
     const counts = new Map<string, number>();
     for (const entry of readingHistory) {
@@ -256,7 +279,11 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     const filtered = readingHistory.filter((entry) => {
       if (filterType === 'daily' && entry.spreadType !== 'daily') return false;
       if (filterType === 'spreads' && entry.spreadType === 'daily') return false;
-      if (selectedMoodFilter && (entry.mood || '').trim() !== selectedMoodFilter) return false;
+      if (selectedMoodFilter === '__no_mood__') {
+        if ((entry.mood || '').trim().length > 0) return false;
+      } else if (selectedMoodFilter && (entry.mood || '').trim() !== selectedMoodFilter) {
+        return false;
+      }
       if (
         selectedSuitFilter &&
         !entry.drawnCards.some(
@@ -281,6 +308,17 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     });
 
     return [...filtered].sort((a, b) => {
+      if (sortOrder === 'mood-asc' || sortOrder === 'mood-desc') {
+        const moodA = (a.mood || '').trim();
+        const moodB = (b.mood || '').trim();
+        if (moodA && !moodB) return -1;
+        if (!moodA && moodB) return 1;
+        if (moodA && moodB) {
+          const cmp = moodA.localeCompare(moodB, undefined, { sensitivity: 'base' });
+          if (cmp !== 0) return sortOrder === 'mood-asc' ? cmp : -cmp;
+        }
+        return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
+      }
       const timeA = new Date(a.timestamp).getTime();
       const timeB = new Date(b.timestamp).getTime();
       return sortOrder === 'newest' ? timeB - timeA : timeA - timeB;
@@ -1172,7 +1210,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
         )}
 
         {/* Filter & Chronological Sort Controls */}
-        <div className="flex flex-col md:flex-row gap-3 justify-between items-stretch md:items-center bg-white/95 dark:bg-stone-900/75 p-4 rounded-2xl border border-amber-800/15 dark:border-amber-500/20 shadow-sm dark:shadow-none">
+        <div className="flex flex-col xl:flex-row gap-3 justify-between items-stretch xl:items-center bg-white/95 dark:bg-stone-900/75 p-4 rounded-2xl border border-amber-800/15 dark:border-amber-500/20 shadow-sm dark:shadow-none">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { id: 'all', label: `All (${readingHistory.length})` },
@@ -1194,8 +1232,8 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             ))}
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <div className="relative flex-1 sm:w-64">
+          <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
+            <div className="relative flex-1 sm:w-56">
               <Search className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
@@ -1216,14 +1254,52 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
-              className="px-3.5 py-2 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <ArrowUpDown className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>{sortOrder === 'newest' ? 'Newest First' : 'Oldest First'}</span>
-            </button>
+            {/* Emotional Tag (Mood) Filter Dropdown */}
+            <div className="relative sm:min-w-[195px]">
+              <Heart className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                aria-label="Filter readings by emotional mood"
+                value={selectedMoodFilter ?? ''}
+                onChange={(e) => setSelectedMoodFilter(e.target.value || null)}
+                className="w-full appearance-none pl-9 pr-9 py-2 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-stone-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-600 dark:focus:border-amber-400 tabular-nums cursor-pointer"
+              >
+                <option value="">All Moods ({readingHistory.length})</option>
+                {availableMoods.length > 0
+                  ? availableMoods.map(({ mood, count }) => (
+                      <option key={mood} value={mood}>
+                        {mood} ({count})
+                      </option>
+                    ))
+                  : READING_MOODS.map((mood) => (
+                      <option key={mood} value={mood} disabled>
+                        {mood} (0)
+                      </option>
+                    ))}
+                {untaggedMoodCount > 0 && (
+                  <option value="__no_mood__">No Mood Assigned ({untaggedMoodCount})</option>
+                )}
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            {/* Sort Order Dropdown (Date & Emotional Tag) */}
+            <div className="relative sm:min-w-[165px]">
+              <ArrowUpDown className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                aria-label="Sort reading history"
+                value={sortOrder}
+                onChange={(e) =>
+                  setSortOrder(e.target.value as 'newest' | 'oldest' | 'mood-asc' | 'mood-desc')
+                }
+                className="w-full appearance-none pl-9 pr-9 py-2 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-100/60 dark:hover:bg-stone-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus:border-amber-600 dark:focus:border-amber-400 cursor-pointer"
+              >
+                <option value="newest">Newest First</option>
+                <option value="oldest">Oldest First</option>
+                <option value="mood-asc">Mood (A–Z)</option>
+                <option value="mood-desc">Mood (Z–A)</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
         </div>
 
@@ -1278,7 +1354,10 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               </span>
               {selectedMoodFilter && (
                 <span>
-                  Mood <strong>{selectedMoodFilter}</strong>
+                  Mood{' '}
+                  <strong>
+                    {selectedMoodFilter === '__no_mood__' ? 'No Mood Assigned' : selectedMoodFilter}
+                  </strong>
                 </span>
               )}
               {selectedSuitFilter && (
@@ -1378,6 +1457,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                     setSearchTerm('');
                     setFilterType('all');
                     setSelectedMoodFilter(null);
+                    setSelectedSuitFilter(null);
                     setSelectedTagFilter(null);
                   }}
                   className="px-5 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-mono hover:bg-amber-100/70 dark:hover:bg-stone-800"
