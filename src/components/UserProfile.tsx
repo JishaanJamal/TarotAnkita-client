@@ -23,7 +23,21 @@ import {
   RefreshCw,
   AlertCircle,
   Tag,
+  Lock,
+  Mail,
 } from 'lucide-react';
+import {
+  auth,
+  googleProvider,
+  facebookProvider,
+  githubProvider,
+  EmailAuthProvider,
+  updatePassword,
+  reauthenticateWithCredential,
+  linkWithCredential,
+  reauthenticateWithPopup,
+  sendPasswordResetEmail,
+} from '../firebase';
 import {
   ReadingHistoryEntry,
   ReadingHistoryInsights,
@@ -35,6 +49,11 @@ import { CARD_BACK_THEMES } from '../data/cardBackThemes';
 import { TarotCardArtwork } from './TarotCardArtwork';
 import { SocialShare } from './SocialShare';
 import { MoodDistributionChart } from './MoodDistributionChart';
+import {
+  ReadingAnalyticsDashboard,
+  TarotSuitCategory,
+  resolveCardSuitCategory,
+} from './ReadingAnalyticsDashboard';
 import { ReadingTagsEditor } from './ReadingTagsEditor';
 import { formatTagLabel, normalizeReadingTags } from '../utils/readingTags';
 
@@ -52,6 +71,7 @@ interface UserProfileProps {
   onNavigateTab: (tab: string) => void;
   onOpenAuth: () => void;
   onClaimOwnerAccess?: () => Promise<{ claimed: boolean; message: string }>;
+  onPasswordLinked?: () => void;
   onLogout: () => void;
 }
 
@@ -69,12 +89,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   onNavigateTab,
   onOpenAuth,
   onClaimOwnerAccess,
+  onPasswordLinked,
   onLogout,
 }) => {
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [filterType, setFilterType] = useState<'all' | 'spreads' | 'daily'>('all');
   const [selectedMoodFilter, setSelectedMoodFilter] = useState<string | null>(null);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
+  const [selectedSuitFilter, setSelectedSuitFilter] = useState<TarotSuitCategory | null>(null);
   const [editingTagsId, setEditingTagsId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(
@@ -83,6 +105,13 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [claimMessage, setClaimMessage] = useState<string | null>(null);
+
+  // Real-time password change / linking state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [passwordStatus, setPasswordStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Gemini Reading History Journey Insights state
   const [showInsightsPanel, setShowInsightsPanel] = useState(false);
@@ -106,6 +135,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       setExpandedId(null);
       setSelectedMoodFilter(null);
       setSelectedTagFilter(null);
+      setSelectedSuitFilter(null);
       setEditingTagsId(null);
       setShowInsightsPanel(false);
       setInsightsData(null);
@@ -227,6 +257,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       if (filterType === 'daily' && entry.spreadType !== 'daily') return false;
       if (filterType === 'spreads' && entry.spreadType === 'daily') return false;
       if (selectedMoodFilter && (entry.mood || '').trim() !== selectedMoodFilter) return false;
+      if (
+        selectedSuitFilter &&
+        !entry.drawnCards.some(
+          (c) => resolveCardSuitCategory(c.cardId, c.arcana, c.suit) === selectedSuitFilter
+        )
+      ) {
+        return false;
+      }
 
       const entryTags = normalizeReadingTags(entry.tags);
       if (selectedTagFilter && !entryTags.includes(selectedTagFilter)) return false;
@@ -247,7 +285,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       const timeB = new Date(b.timestamp).getTime();
       return sortOrder === 'newest' ? timeB - timeA : timeA - timeB;
     });
-  }, [readingHistory, filterType, selectedMoodFilter, selectedTagFilter, searchTerm, sortOrder]);
+  }, [readingHistory, filterType, selectedMoodFilter, selectedSuitFilter, selectedTagFilter, searchTerm, sortOrder]);
 
   const verifiedUserId = user?.isLoggedIn && user?.emailVerified ? user.id : undefined;
   const totalSpreadReadings = readingHistory.filter((r) => r.spreadType !== 'daily').length;
@@ -282,6 +320,137 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedId(entry.id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const handlePasswordChangeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordStatus(null);
+
+    const fbUser = auth.currentUser;
+    if (!fbUser || !fbUser.email) {
+      setPasswordStatus({
+        type: 'error',
+        text: 'An active Firebase session with an email address is required to manage your password.',
+      });
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      setPasswordStatus({
+        type: 'error',
+        text: 'Your new password must be at least 8 characters long.',
+      });
+      return;
+    }
+
+    if (newPassword !== confirmNewPassword) {
+      setPasswordStatus({
+        type: 'error',
+        text: 'New password and confirmation do not match.',
+      });
+      return;
+    }
+
+    setIsUpdatingPassword(true);
+    try {
+      const hasPassword = Boolean(
+        user?.hasPasswordProvider ||
+          fbUser.providerData.some((p) => p.providerId === 'password')
+      );
+
+      if (hasPassword) {
+        if (!currentPassword) {
+          setPasswordStatus({
+            type: 'error',
+            text: 'Please enter your current password to verify the change.',
+          });
+          setIsUpdatingPassword(false);
+          return;
+        }
+        const cred = EmailAuthProvider.credential(fbUser.email, currentPassword);
+        await reauthenticateWithCredential(fbUser, cred);
+        await updatePassword(fbUser, newPassword);
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+        setPasswordStatus({
+          type: 'success',
+          text: 'Your password has been updated in real time.',
+        });
+      } else {
+        const cred = EmailAuthProvider.credential(fbUser.email, newPassword);
+        try {
+          await linkWithCredential(fbUser, cred);
+        } catch (linkErr: unknown) {
+          const code =
+            typeof linkErr === 'object' && linkErr !== null && 'code' in linkErr
+              ? String((linkErr as { code?: unknown }).code || '')
+              : '';
+          if (code === 'auth/requires-recent-login') {
+            const provider =
+              user?.authProvider === 'facebook'
+                ? facebookProvider
+                : user?.authProvider === 'github'
+                ? githubProvider
+                : googleProvider;
+            await reauthenticateWithPopup(fbUser, provider);
+            await linkWithCredential(fbUser, cred);
+          } else {
+            throw linkErr;
+          }
+        }
+        setNewPassword('');
+        setConfirmNewPassword('');
+        onPasswordLinked?.();
+        setPasswordStatus({
+          type: 'success',
+          text: 'Password created and linked to your account in real time. You can now also sign in using Email & Password.',
+        });
+      }
+    } catch (err: unknown) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || '')
+          : '';
+      if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') {
+        setPasswordStatus({ type: 'error', text: 'Current password is incorrect.' });
+      } else if (code === 'auth/weak-password') {
+        setPasswordStatus({ type: 'error', text: 'Please choose a stronger password (at least 8 characters).' });
+      } else if (code === 'auth/requires-recent-login') {
+        setPasswordStatus({
+          type: 'error',
+          text: 'Please sign out and sign back in briefly before updating your password.',
+        });
+      } else {
+        setPasswordStatus({
+          type: 'error',
+          text: err instanceof Error ? err.message : 'Unable to update password right now.',
+        });
+      }
+    } finally {
+      setIsUpdatingPassword(false);
+    }
+  };
+
+  const handleSendPasswordResetClick = async () => {
+    setPasswordStatus(null);
+    const email = auth.currentUser?.email || user?.email;
+    if (!email) return;
+    setIsUpdatingPassword(true);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      setPasswordStatus({
+        type: 'success',
+        text: `Password reset instructions sent to ${email}.`,
+      });
+    } catch (err) {
+      setPasswordStatus({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to send password reset email.',
+      });
+    } finally {
+      setIsUpdatingPassword(false);
+    }
   };
 
   return (
@@ -403,6 +572,140 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           </div>
         )}
       </section>
+
+      {/* Account Security & Real-Time Password Management */}
+      {user?.isLoggedIn && (
+        <section
+          aria-labelledby="password-security-heading"
+          className="rounded-3xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 p-6 sm:p-8 space-y-5 shadow-sm dark:shadow-none"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-mono text-amber-700 dark:text-amber-400 uppercase tracking-widest">
+                <Lock className="w-3.5 h-3.5" />
+                <span>Account Security</span>
+              </div>
+              <h2 id="password-security-heading" className="font-serif text-2xl font-normal text-stone-900 dark:text-amber-100">
+                Real-Time Password Management
+              </h2>
+              <p className="text-xs text-stone-600 dark:text-stone-300 font-light">
+                {user.authProvider === 'instagram'
+                  ? 'Signed in with Instagram OAuth. Password changes for Instagram accounts are managed directly in Instagram settings.'
+                  : user.hasPasswordProvider
+                  ? 'Update your account password immediately in real time.'
+                  : 'Set a password for your account in real time so you can also sign in with your email and password.'}
+              </p>
+            </div>
+
+            {user.authProvider !== 'instagram' && user.email && (
+              <button
+                type="button"
+                onClick={() => void handleSendPasswordResetClick()}
+                disabled={isUpdatingPassword}
+                className="px-4 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-50"
+              >
+                <Mail className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span>Send Reset Email</span>
+              </button>
+            )}
+          </div>
+
+          {user.authProvider !== 'instagram' && (
+            <form onSubmit={handlePasswordChangeSubmit} className="space-y-4">
+              <div className={`grid grid-cols-1 ${user.hasPasswordProvider ? 'md:grid-cols-3' : 'md:grid-cols-2'} gap-4`}>
+                {user.hasPasswordProvider && (
+                  <div>
+                    <label className="block text-[10px] font-mono text-stone-600 dark:text-stone-400 uppercase mb-1">
+                      Current Password
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="Enter current password"
+                      className="w-full px-4 py-2.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs text-stone-900 dark:text-amber-100 focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[10px] font-mono text-stone-600 dark:text-stone-400 uppercase mb-1">
+                    New Password (min 8 chars)
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs text-stone-900 dark:text-amber-100 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-mono text-stone-600 dark:text-stone-400 uppercase mb-1">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={confirmNewPassword}
+                    onChange={(e) => setConfirmNewPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                    className="w-full px-4 py-2.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs text-stone-900 dark:text-amber-100 focus:outline-none focus:border-amber-500"
+                  />
+                </div>
+              </div>
+
+              {passwordStatus && (
+                <div
+                  className={`p-3 rounded-xl border text-xs font-mono flex items-center gap-2 ${
+                    passwordStatus.type === 'success'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-600/30 text-emerald-900 dark:text-emerald-200'
+                      : 'bg-rose-50 dark:bg-rose-950/80 border-rose-500/30 text-rose-900 dark:text-rose-200'
+                  }`}
+                >
+                  {passwordStatus.type === 'success' ? (
+                    <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                  )}
+                  <span>{passwordStatus.text}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={isUpdatingPassword}
+                  className="px-6 py-2.5 rounded-full bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 dark:from-amber-500 dark:via-amber-400 dark:to-amber-500 text-white dark:text-stone-950 font-medium text-xs tracking-wider uppercase hover:brightness-110 flex items-center gap-2 disabled:opacity-50"
+                >
+                  <KeyRound className="w-3.5 h-3.5" />
+                  <span>
+                    {isUpdatingPassword
+                      ? 'Updating Password...'
+                      : user.hasPasswordProvider
+                      ? 'Change Password Now'
+                      : 'Set Password in Real Time'}
+                  </span>
+                </button>
+              </div>
+            </form>
+          )}
+        </section>
+      )}
+
+      {/* D3 Reading Frequency Over Time & Tarot Suit Distribution Dashboard */}
+      <ReadingAnalyticsDashboard
+        readingHistory={readingHistory}
+        uiTheme={uiTheme}
+        selectedSuitFilter={selectedSuitFilter}
+        onSelectSuitFilter={setSelectedSuitFilter}
+        onNavigateReading={() => onNavigateTab('reading')}
+      />
 
       {/* D3 Mood Distribution Visualization */}
       <MoodDistributionChart
@@ -966,7 +1269,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           </div>
         )}
 
-        {(selectedMoodFilter || selectedTagFilter) && (
+        {(selectedMoodFilter || selectedTagFilter || selectedSuitFilter) && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-700/25 dark:border-amber-500/30 text-xs font-mono text-amber-900 dark:text-amber-200">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>
@@ -978,16 +1281,28 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                   Mood <strong>{selectedMoodFilter}</strong>
                 </span>
               )}
-              {selectedMoodFilter && selectedTagFilter && (
-                <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+              {selectedSuitFilter && (
+                <>
+                  {selectedMoodFilter && (
+                    <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                  )}
+                  <span>
+                    Suit <strong className="capitalize">{selectedSuitFilter === 'major' ? 'Major Arcana' : selectedSuitFilter}</strong>
+                  </span>
+                </>
               )}
               {selectedTagFilter && (
-                <span>
-                  Tag <strong>{formatTagLabel(selectedTagFilter)}</strong>
-                </span>
+                <>
+                  {(selectedMoodFilter || selectedSuitFilter) && (
+                    <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                  )}
+                  <span>
+                    Tag <strong>{formatTagLabel(selectedTagFilter)}</strong>
+                  </span>
+                </>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {selectedMoodFilter && (
                 <button
                   type="button"
@@ -996,6 +1311,16 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                 >
                   <X className="w-3 h-3" />
                   <span>Clear Mood</span>
+                </button>
+              )}
+              {selectedSuitFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedSuitFilter(null)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/80 dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 hover:bg-[#f4efe4] dark:hover:bg-stone-800"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Clear Suit</span>
                 </button>
               )}
               {selectedTagFilter && (

@@ -246,20 +246,35 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
         body: JSON.stringify(payload),
       });
 
+      const data = (await res.json().catch(() => ({}))) as Partial<ReadingResponse> & {
+        error?: string;
+      };
+
       if (!res.ok) {
-        throw new Error(`Server returned HTTP ${res.status}`);
+        throw new Error(data.error || `Server returned HTTP ${res.status}`);
       }
 
-      const data: ReadingResponse = await res.json();
-      setReadingResponse(data);
+      if (!data.reading) {
+        throw new Error('The AI reading response was empty. Please try synthesizing again.');
+      }
+
+      const validResponse: ReadingResponse = {
+        reading: data.reading,
+        keyThemes: Array.isArray(data.keyThemes) ? data.keyThemes : [],
+        ankitaBlessing: data.ankitaBlessing || '',
+      };
+
+      setReadingResponse(validResponse);
       setResultAnimationKey((prev) => prev + 1);
       if (currentReadingId && onUpdateReading) {
-        onUpdateReading(currentReadingId, data, selectedMood || undefined);
+        onUpdateReading(currentReadingId, validResponse, selectedMood || undefined);
       }
     } catch (err) {
       console.error('Error fetching tarot reading:', err);
       setErrorMessage(
-        'Unable to connect to Ankita Swami AI Reading endpoint. Please verify server connection and GEMINI_API_KEY setting.'
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to reach Ankita Swami AI Reading endpoint right now. Please try again.'
       );
     } finally {
       setIsLoadingReading(false);
@@ -501,72 +516,98 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
             {drawnCards.map((drawn, index) => {
               const isRevealed = revealedIndices.includes(index);
               return (
-                <button
-                  type="button"
+                <div
                   key={drawn.card.id}
-                  onClick={() => {
-                    if (!isRevealed) {
-                      handleRevealCard(index);
-                    } else {
-                      setInspectedCard(drawn);
-                      setIsInspectedFlipped(false);
-                    }
-                  }}
-                  aria-label={
-                    isRevealed
-                      ? `Inspect ${drawn.positionTitle}: ${drawn.card.name}`
-                      : `Turn over card for ${drawn.positionTitle}`
-                  }
-                  className="p-4 rounded-2xl bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/30 hover:border-amber-600 dark:hover:border-amber-400 flex flex-col items-center space-y-3 shadow-lg dark:shadow-xl text-left transition-transform duration-200 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  className="relative p-4 rounded-2xl bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/30 hover:border-amber-600 dark:hover:border-amber-400 flex flex-col items-center space-y-3 shadow-lg dark:shadow-xl transition-transform duration-200 hover:-translate-y-1"
                 >
-                  <span className="text-[10px] font-mono uppercase text-amber-900 dark:text-amber-300 bg-[#f4efe4] dark:bg-stone-950 px-2.5 py-1 rounded-full border border-amber-800/15 dark:border-amber-500/20 text-center">
-                    {drawn.positionTitle}
-                  </span>
+                  <div className="w-full flex items-center justify-between gap-2">
+                    <span className="text-[10px] font-mono uppercase text-amber-900 dark:text-amber-300 bg-[#f4efe4] dark:bg-stone-950 px-2.5 py-1 rounded-full border border-amber-800/15 dark:border-amber-500/20 truncate">
+                      {drawn.positionTitle}
+                    </span>
 
-                  <div className="relative w-full aspect-[3/5] rounded-xl border-2 border-amber-600/75 dark:border-amber-400/80 shadow-2xl bg-stone-950">
-                    <TarotCardFlip
-                      card={drawn.card}
-                      isFaceDown={!isRevealed}
-                      isReversed={drawn.isReversed}
-                      selectedThemeId={selectedThemeId}
-                      cardBackImage={cardBackImage}
-                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setRevealedIndices((prev) =>
+                          prev.includes(index)
+                            ? prev.filter((i) => i !== index)
+                            : [...prev, index]
+                        )
+                      }
+                      aria-label={
+                        isRevealed
+                          ? `Flip ${drawn.card.name} face down`
+                          : `Flip ${drawn.card.name} face up`
+                      }
+                      title={isRevealed ? 'Flip card back' : 'Flip card face up'}
+                      className="p-1.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-stone-800 shrink-0"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                    </button>
                   </div>
 
-                  {isRevealed ? (
-                    <div className="text-center space-y-1 w-full">
-                      <div className="flex items-center justify-center gap-1.5 text-[10px] font-mono text-amber-700 dark:text-amber-400">
-                        {drawn.isReversed ? (
-                          <>
-                            <Moon className="w-3 h-3" />
-                            <span>Reversed</span>
-                          </>
-                        ) : (
-                          <>
-                            <Sun className="w-3 h-3" />
-                            <span>Upright</span>
-                          </>
-                        )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isRevealed) {
+                        handleRevealCard(index);
+                      } else {
+                        setInspectedCard(drawn);
+                        setIsInspectedFlipped(false);
+                      }
+                    }}
+                    aria-label={
+                      isRevealed
+                        ? `Inspect ${drawn.positionTitle}: ${drawn.card.name}`
+                        : `Turn over card for ${drawn.positionTitle}`
+                    }
+                    className="w-full flex flex-col items-center space-y-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-xl"
+                  >
+                    <div className="relative w-full aspect-[3/5] rounded-xl border-2 border-amber-600/75 dark:border-amber-400/80 shadow-2xl">
+                      <TarotCardFlip
+                        card={drawn.card}
+                        isFaceDown={!isRevealed}
+                        isReversed={drawn.isReversed}
+                        selectedThemeId={selectedThemeId}
+                        cardBackImage={cardBackImage}
+                      />
+                    </div>
+
+                    {isRevealed ? (
+                      <div className="text-center space-y-1 w-full">
+                        <div className="flex items-center justify-center gap-1.5 text-[10px] font-mono text-amber-700 dark:text-amber-400">
+                          {drawn.isReversed ? (
+                            <>
+                              <Moon className="w-3 h-3" />
+                              <span>Reversed</span>
+                            </>
+                          ) : (
+                            <>
+                              <Sun className="w-3 h-3" />
+                              <span>Upright</span>
+                            </>
+                          )}
+                        </div>
+                        <h4 className="font-serif text-xs font-medium text-stone-900 dark:text-amber-100">
+                          {drawn.card.name}
+                        </h4>
+                        <p className="text-[10px] text-stone-600 dark:text-stone-400 font-light line-clamp-2">
+                          {drawn.isReversed ? drawn.card.reversedMeaning : drawn.card.uprightMeaning}
+                        </p>
                       </div>
-                      <h4 className="font-serif text-xs font-medium text-stone-900 dark:text-amber-100">
-                        {drawn.card.name}
-                      </h4>
-                      <p className="text-[10px] text-stone-600 dark:text-stone-400 font-light line-clamp-2">
-                        {drawn.isReversed ? drawn.card.reversedMeaning : drawn.card.uprightMeaning}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="text-center space-y-1 w-full py-2">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-800 dark:text-amber-300">
-                        <Eye className="w-3 h-3" />
-                        <span>Tap to Reveal Card</span>
-                      </span>
-                      <p className="text-[10px] text-stone-500 dark:text-stone-400 font-light line-clamp-2">
-                        {drawn.positionDescription}
-                      </p>
-                    </div>
-                  )}
-                </button>
+                    ) : (
+                      <div className="text-center space-y-1 w-full py-2">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-800 dark:text-amber-300">
+                          <Eye className="w-3 h-3" />
+                          <span>Tap to Reveal Card</span>
+                        </span>
+                        <p className="text-[10px] text-stone-500 dark:text-stone-400 font-light line-clamp-2">
+                          {drawn.positionDescription}
+                        </p>
+                      </div>
+                    )}
+                  </button>
+                </div>
               );
             })}
           </div>

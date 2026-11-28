@@ -45,6 +45,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [showAllBacks, setShowAllBacks] = useState<boolean>(false);
+  const [flippedCardIds, setFlippedCardIds] = useState<Record<string, boolean>>({});
   const [activeCardModal, setActiveCardModal] = useState<TarotCard | null>(null);
   const [isCardFlippedToBack, setIsCardFlippedToBack] = useState<boolean>(false);
   const [isReversedPreview, setIsReversedPreview] = useState<boolean>(false);
@@ -90,16 +91,25 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
         }),
       });
 
+      const data = (await res.json().catch(() => ({}))) as {
+        analysis?: string;
+        webSources?: SearchCitation[];
+        error?: string;
+      };
+
       if (!res.ok) {
-        throw new Error(`Server returned HTTP ${res.status}`);
+        throw new Error(data.error || `Server returned HTTP ${res.status}`);
       }
 
-      const data = await res.json();
-      setWebAnalysis(data.analysis);
+      setWebAnalysis(data.analysis || '');
       setWebSources(data.webSources || []);
     } catch (err) {
       console.error('Error in card web search:', err);
-      setSearchError('Unable to query Google web search index at this time.');
+      setSearchError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to query Google web search index at this time.'
+      );
     } finally {
       setIsSearchingWeb(false);
     }
@@ -172,7 +182,10 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
           <button
             type="button"
-            onClick={() => setShowAllBacks((prev) => !prev)}
+            onClick={() => {
+              setShowAllBacks((prev) => !prev);
+              setFlippedCardIds({});
+            }}
             aria-pressed={showAllBacks}
             className={`px-4 py-2 rounded-full text-xs font-mono border flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               showAllBacks
@@ -209,43 +222,68 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
 
       {/* Cards Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-5">
-        {filteredCards.map((card) => (
-          <button
-            type="button"
-            key={card.id}
-            onClick={() => {
-              setActiveCardModal(card);
-              setIsCardFlippedToBack(showAllBacks);
-              setIsReversedPreview(false);
-              setWebAnalysis(null);
-              setWebSources([]);
-              setSearchError(null);
-            }}
-            className="group relative text-left rounded-2xl bg-white dark:bg-stone-900 border border-amber-800/15 dark:border-amber-500/20 hover:border-amber-600 dark:hover:border-amber-400 overflow-hidden cursor-pointer transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-amber-500/15 dark:shadow-lg dark:hover:shadow-amber-500/10 flex flex-col justify-between focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
-          >
-            <div className="aspect-[3/5] w-full overflow-hidden relative bg-stone-950">
-              <TarotCardFlip
-                card={card}
-                isFaceDown={showAllBacks}
-                selectedThemeId={selectedThemeId}
-                cardBackImage={cardBackImage}
-              />
-            </div>
+        {filteredCards.map((card) => {
+          const isFaceDown =
+            flippedCardIds[card.id] !== undefined ? flippedCardIds[card.id] : showAllBacks;
+          return (
+            <div
+              key={card.id}
+              className="group relative text-left rounded-2xl bg-white dark:bg-stone-900 border border-amber-800/15 dark:border-amber-500/20 hover:border-amber-600 dark:hover:border-amber-400 transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-amber-500/15 dark:shadow-lg dark:hover:shadow-amber-500/10 flex flex-col justify-between"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setFlippedCardIds((prev) => ({
+                    ...prev,
+                    [card.id]: !isFaceDown,
+                  }))
+                }
+                aria-label={isFaceDown ? `Flip ${card.name} to front` : `Flip ${card.name} to back`}
+                title={isFaceDown ? 'Flip to Front' : 'Flip to Card Back'}
+                className="absolute top-2.5 right-2.5 z-20 p-1.5 rounded-full bg-stone-950/80 text-amber-200 border border-amber-400/45 hover:bg-amber-500 hover:text-stone-950 transition-colors shadow-md"
+              >
+                <RefreshCw className="w-3 h-3" />
+              </button>
 
-            <div className="p-3 w-full bg-white dark:bg-stone-950 space-y-1 border-t border-amber-800/10 dark:border-amber-500/10">
-              <h4 className="font-serif text-xs font-medium text-stone-900 dark:text-amber-100 truncate">
-                {card.name}
-              </h4>
-              <div className="flex flex-wrap gap-1">
-                {card.keywords.slice(0, 2).map((kw, i) => (
-                  <span key={i} className="text-[9px] font-mono text-stone-600 dark:text-stone-400 bg-[#f4efe4] dark:bg-stone-900 px-1.5 py-0.5 rounded">
-                    {kw}
-                  </span>
-                ))}
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveCardModal(card);
+                  setIsCardFlippedToBack(isFaceDown);
+                  setIsReversedPreview(false);
+                  setWebAnalysis(null);
+                  setWebSources([]);
+                  setSearchError(null);
+                }}
+                aria-label={`Inspect ${card.name}`}
+                className="w-full text-left flex flex-col justify-between flex-1 rounded-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <div className="aspect-[3/5] w-full relative rounded-t-2xl p-1">
+                  <TarotCardFlip
+                    card={card}
+                    isFaceDown={isFaceDown}
+                    selectedThemeId={selectedThemeId}
+                    cardBackImage={cardBackImage}
+                    className="rounded-xl"
+                  />
+                </div>
+
+                <div className="p-3 w-full bg-white dark:bg-stone-950 space-y-1 border-t border-amber-800/10 dark:border-amber-500/10 rounded-b-2xl">
+                  <h4 className="font-serif text-xs font-medium text-stone-900 dark:text-amber-100 truncate">
+                    {card.name}
+                  </h4>
+                  <div className="flex flex-wrap gap-1">
+                    {card.keywords.slice(0, 2).map((kw, i) => (
+                      <span key={i} className="text-[9px] font-mono text-stone-600 dark:text-stone-400 bg-[#f4efe4] dark:bg-stone-900 px-1.5 py-0.5 rounded">
+                        {kw}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </button>
             </div>
-          </button>
-        ))}
+          );
+        })}
       </div>
 
       {filteredCards.length === 0 && (

@@ -138,6 +138,34 @@ export async function resolveVerifiedStaffRole(
       return 'admin';
     }
 
+    // Auto-resolve Website Owner grant when Ankita Swami signs in with her personal Google email
+    try {
+      const grantSnap = await getDoc(doc(db, 'staff_grants', OWNER_GRANT_DOC_ID));
+      if (grantSnap.exists()) {
+        const grantData = grantSnap.data();
+        if (
+          grantData?.active === true &&
+          typeof grantData.email === 'string' &&
+          grantData.email.toLowerCase() === emailLower &&
+          (grantData.role === 'owner' || grantData.role === 'admin')
+        ) {
+          await setDoc(doc(db, 'staff_roles', fbUser.uid), {
+            uid: fbUser.uid,
+            email: emailLower,
+            displayName: String(grantData.displayName || 'Ankita Swami').slice(0, 100),
+            role: grantData.role,
+            grantId: OWNER_GRANT_DOC_ID,
+            active: true,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          return grantData.role as StaffRoleType;
+        }
+      }
+    } catch {
+      // Non-staff customers are denied read on non-matching staff_grants; ignore cleanly
+    }
+
     return null;
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, rolePath);
@@ -274,6 +302,16 @@ export async function loadAndSyncPrivilegedVault(fbUser: FirebaseUser): Promise<
         resembles: String(d.resembles || ''),
         astrologicalCorrespondence: String(d.astrologicalCorrespondence || ''),
         cardBackCipher: String(d.cardBackCipher || ''),
+        ...(typeof d.customVisualUrl === 'string' && d.customVisualUrl
+          ? { customVisualUrl: d.customVisualUrl }
+          : {}),
+        ...(typeof d.customVisualPrompt === 'string' && d.customVisualPrompt
+          ? { customVisualPrompt: d.customVisualPrompt }
+          : {}),
+        ...(typeof d.customVisualStyle === 'string' && d.customVisualStyle
+          ? { customVisualStyle: d.customVisualStyle }
+          : {}),
+        ...(typeof d.isCustomEntry === 'boolean' ? { isCustomEntry: d.isCustomEntry } : {}),
       };
     });
   } catch (error) {
@@ -299,7 +337,8 @@ export async function loadAndSyncPrivilegedVault(fbUser: FirebaseUser): Promise<
   }
 
   // If Firestore vault is incomplete, fetch canonical seed catalog from verified server endpoint and persist
-  if (Object.keys(cardLoreMap).length < 78 || readingPatterns.length === 0) {
+  const hasAllSeededCards = Object.keys(cardLoreMap).filter((id) => !id.startsWith('custom_')).length >= 78;
+  if (!hasAllSeededCards || readingPatterns.length === 0) {
     const idToken = await fbUser.getIdToken();
     const res = await fetch('/api/staff/vault-catalog', {
       headers: { Authorization: `Bearer ${idToken}` },
@@ -378,22 +417,68 @@ export async function loadAndSyncPrivilegedVault(fbUser: FirebaseUser): Promise<
 export async function savePrivilegedCardLore(
   uid: string,
   lore: PrivilegedCardLore
-): Promise<void> {
-  const path = `privileged_card_lore/${lore.cardId}`;
+): Promise<PrivilegedCardLore> {
+  const safeCardId = lore.cardId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `privileged_card_lore/${safeCardId}`;
+  const docRef = doc(db, 'privileged_card_lore', safeCardId);
+
+  const normalized: PrivilegedCardLore = {
+    cardId: safeCardId,
+    cardName: lore.cardName.trim().slice(0, 120),
+    completeInfo: lore.completeInfo.trim().slice(0, 4000),
+    symbolism: lore.symbolism.trim().slice(0, 2000),
+    ankitaCommentary: lore.ankitaCommentary.trim().slice(0, 2000),
+    resembles: lore.resembles.trim().slice(0, 2500),
+    astrologicalCorrespondence: lore.astrologicalCorrespondence.trim().slice(0, 300),
+    cardBackCipher: lore.cardBackCipher.trim().slice(0, 500),
+    ...(lore.customVisualUrl ? { customVisualUrl: lore.customVisualUrl.trim().slice(0, 500) } : {}),
+    ...(lore.customVisualPrompt ? { customVisualPrompt: lore.customVisualPrompt.trim().slice(0, 1200) } : {}),
+    ...(lore.customVisualStyle ? { customVisualStyle: lore.customVisualStyle.trim().slice(0, 80) } : {}),
+    ...(typeof lore.isCustomEntry === 'boolean' ? { isCustomEntry: lore.isCustomEntry } : {}),
+  };
+
   try {
-    await updateDoc(doc(db, 'privileged_card_lore', lore.cardId), {
-      cardName: lore.cardName.slice(0, 120),
-      completeInfo: lore.completeInfo.slice(0, 4000),
-      symbolism: lore.symbolism.slice(0, 2000),
-      ankitaCommentary: lore.ankitaCommentary.slice(0, 2000),
-      resembles: lore.resembles.slice(0, 2500),
-      astrologicalCorrespondence: lore.astrologicalCorrespondence.slice(0, 300),
-      cardBackCipher: lore.cardBackCipher.slice(0, 500),
+    const existingSnap = await getDoc(docRef);
+    const mutablePayload: Record<string, unknown> = {
+      cardName: normalized.cardName,
+      completeInfo: normalized.completeInfo,
+      symbolism: normalized.symbolism,
+      ankitaCommentary: normalized.ankitaCommentary,
+      resembles: normalized.resembles,
+      astrologicalCorrespondence: normalized.astrologicalCorrespondence,
+      cardBackCipher: normalized.cardBackCipher,
       updatedByUid: uid,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (normalized.customVisualUrl) mutablePayload.customVisualUrl = normalized.customVisualUrl;
+    if (normalized.customVisualPrompt) mutablePayload.customVisualPrompt = normalized.customVisualPrompt;
+    if (normalized.customVisualStyle) mutablePayload.customVisualStyle = normalized.customVisualStyle;
+    if (typeof normalized.isCustomEntry === 'boolean') {
+      mutablePayload.isCustomEntry = normalized.isCustomEntry;
+    }
+
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, mutablePayload);
+    } else {
+      await setDoc(docRef, {
+        cardId: safeCardId,
+        ...mutablePayload,
+        createdAt: serverTimestamp(),
+      });
+    }
+    return normalized;
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePrivilegedCardLore(cardId: string): Promise<void> {
+  const safeCardId = cardId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `privileged_card_lore/${safeCardId}`;
+  try {
+    await deleteDoc(doc(db, 'privileged_card_lore', safeCardId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -531,7 +616,16 @@ export async function loadUserAppointments(uid: string): Promise<Appointment[]> 
         customerPhone: String(d.customerPhone || ''),
         notes: d.notes ? String(d.notes) : undefined,
         status: (d.status as Appointment['status']) || 'confirmed',
-        createdAt: String(d.date || ''),
+        paymentStatus: (d.paymentStatus as Appointment['paymentStatus']) || undefined,
+        paymentAmount: typeof d.paymentAmount === 'number' ? d.paymentAmount : undefined,
+        paymentMethod: d.paymentMethod ? String(d.paymentMethod) : undefined,
+        paymentReference: d.paymentReference ? String(d.paymentReference) : undefined,
+        nonRefundableAcknowledged:
+          typeof d.nonRefundableAcknowledged === 'boolean'
+            ? d.nonRefundableAcknowledged
+            : undefined,
+        paidAt: d.paidAt ? String(d.paidAt) : undefined,
+        createdAt: String(d.paidAt || d.date || ''),
       };
     });
   } catch (error) {
@@ -553,9 +647,15 @@ export async function saveUserAppointment(uid: string, appt: Appointment): Promi
       date: appt.date.slice(0, 20),
       timeSlot: appt.timeSlot.slice(0, 32),
       customerName: appt.customerName.slice(0, 100),
-      customerEmail: appt.customerEmail.slice(0, 160),
-      customerPhone: appt.customerPhone.slice(0, 32),
+      customerEmail: (appt.customerEmail || 'seeker@ankitaswamitarot.com').slice(0, 160),
+      customerPhone: (appt.customerPhone || '').slice(0, 32),
       status: appt.status,
+      paymentStatus: appt.paymentStatus || 'paid',
+      paymentAmount: typeof appt.paymentAmount === 'number' ? appt.paymentAmount : appt.price,
+      paymentMethod: (appt.paymentMethod || 'Card').slice(0, 40),
+      paymentReference: (appt.paymentReference || safeId).slice(0, 128),
+      nonRefundableAcknowledged: Boolean(appt.nonRefundableAcknowledged),
+      paidAt: (appt.paidAt || new Date().toISOString()).slice(0, 40),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };

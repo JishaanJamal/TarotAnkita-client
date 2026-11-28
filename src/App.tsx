@@ -1,6 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User as FirebaseUser } from 'firebase/auth';
-import { auth, googleProvider } from './firebase';
+import {
+  auth,
+  googleProvider,
+  facebookProvider,
+  githubProvider,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+} from './firebase';
 import { Header } from './components/Header';
 import { Hero } from './components/Hero';
 import { DailyCardWidget } from './components/DailyCardWidget';
@@ -32,6 +42,7 @@ import {
   ReadingPattern,
   StaffGrant,
   UiThemeMode,
+  AuthProviderKind,
 } from './types';
 import {
   getOrCreateDailyCard,
@@ -49,6 +60,7 @@ import {
 } from './utils/tarotStorage';
 import {
   claimOwnerAccessWithGrant,
+  deletePrivilegedCardLore,
   deleteUserReading,
   loadAndSyncPrivilegedVault,
   loadOwnerGrant,
@@ -76,8 +88,9 @@ export default function App() {
   const [cartItems, setCartItems] = useState<CartItem[]>(() => loadPersistedCart());
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
 
-  // Firebase Auth & RBAC state
+  // Firebase Auth, Instagram OAuth & RBAC state
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [instagramUser, setInstagramUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [user, setUser] = useState<User | null>(null);
   const [staffRole, setStaffRole] = useState<StaffRoleType | null>(null);
@@ -122,17 +135,56 @@ export default function App() {
     applyDocumentUiTheme(uiTheme);
   }, [uiTheme]);
 
+  // Hydrate Instagram 3P OAuth session if signed in via Instagram popup
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/instagram/session')
+      .then((res) => (res.ok ? res.json() : { user: null }))
+      .then((data: { user?: { id?: string; name?: string; username?: string; email?: string; memberSince?: string } | null }) => {
+        if (cancelled || !data?.user?.id) return;
+        const igSessionUser: User = {
+          id: data.user.id,
+          name: data.user.name || (data.user.username ? `@${data.user.username}` : 'Instagram Seeker'),
+          username: data.user.username,
+          email: data.user.email || '',
+          isLoggedIn: true,
+          emailVerified: false,
+          role: 'seeker',
+          memberSince: data.user.memberSince || new Date().getFullYear().toString(),
+          authProvider: 'instagram',
+          hasPasswordProvider: false,
+        };
+        setInstagramUser(igSessionUser);
+        if (!auth.currentUser) {
+          setUser(igSessionUser);
+          setStaffRole(null);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   // Listen to Firebase Auth state
   useEffect(() => {
+    const resolvePrimaryProvider = (fbUser: FirebaseUser): AuthProviderKind => {
+      const providerIds = fbUser.providerData.map((p) => p.providerId);
+      if (providerIds.includes('google.com')) return 'google';
+      if (providerIds.includes('facebook.com')) return 'facebook';
+      if (providerIds.includes('github.com')) return 'github';
+      return 'password';
+    };
+
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       setFirebaseUser(fbUser);
 
       if (!fbUser) {
-        setUser(null);
         setStaffRole(null);
         setCardLoreMap({});
         setReadingPatterns([]);
         setOwnerGrant(null);
+        setUser((prev) => (prev?.authProvider === 'instagram' ? prev : null));
         setAuthReady(true);
         return;
       }
@@ -154,6 +206,10 @@ export default function App() {
         const resolvedRole = await resolveVerifiedStaffRole(fbUser);
         setStaffRole(resolvedRole);
 
+        const hasPasswordProvider = fbUser.providerData.some((p) => p.providerId === 'password');
+        const authProvider = resolvePrimaryProvider(fbUser);
+
+        setInstagramUser(null);
         setUser({
           id: fbUser.uid,
           name:
@@ -167,6 +223,8 @@ export default function App() {
           emailVerified: fbUser.emailVerified,
           role: resolvedRole || 'seeker',
           memberSince: new Date().getFullYear().toString(),
+          authProvider,
+          hasPasswordProvider,
         });
 
         if (resolvedRole === 'owner' || resolvedRole === 'admin') {
@@ -204,17 +262,17 @@ export default function App() {
 
     const hydrateUserData = async () => {
       const uid = firebaseUser?.uid;
-      const storageKey = uid || 'guest';
-      const { draw, card } = getOrCreateDailyCard(storageKey);
+      const localKey = uid || instagramUser?.id || 'guest';
+      const { draw, card } = getOrCreateDailyCard(localKey);
 
       if (!cancelled) {
         setDailyDraw(draw);
         setDailyCard(card);
-        setSelectedThemeId(loadCardBackTheme(storageKey));
-        setUiTheme(loadUiTheme(storageKey));
+        setSelectedThemeId(loadCardBackTheme(localKey));
+        setUiTheme(loadUiTheme(localKey));
       }
 
-      if (uid && firebaseUser?.emailVerified) {
+      if (uid) {
         try {
           const [cloudReadings, cloudAppts] = await Promise.all([
             loadUserReadings(uid),
@@ -255,7 +313,7 @@ export default function App() {
           console.error('Error loading Firestore user history:', err);
         }
       } else {
-        const existingHistory = loadReadingHistory('guest');
+        const existingHistory = loadReadingHistory(localKey);
         const dailyEntryId = `daily_${draw.date}`;
         const hasDaily = existingHistory.some((r) => r.id === dailyEntryId);
 
@@ -280,13 +338,13 @@ export default function App() {
             dailyInterpretation: draw.interpretation,
           };
           const updated = [dailyEntry, ...existingHistory];
-          saveReadingHistory('guest', updated);
+          saveReadingHistory(localKey, updated);
           if (!cancelled) setReadingHistory(updated);
         } else if (!cancelled) {
           setReadingHistory(existingHistory);
         }
 
-        if (!cancelled) setAppointments(loadAppointments('guest'));
+        if (!cancelled) setAppointments(loadAppointments(localKey));
       }
     };
 
@@ -294,7 +352,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, firebaseUser]);
+  }, [authReady, firebaseUser, instagramUser]);
 
   // Resolve shared reading permalink (?share=... or ?reading=...&s=...)
   useEffect(() => {
@@ -372,6 +430,56 @@ export default function App() {
     await signInWithPopup(auth, googleProvider);
   }, []);
 
+  const handleFacebookLogin = useCallback(async () => {
+    await signInWithPopup(auth, facebookProvider);
+  }, []);
+
+  const handleGithubLogin = useCallback(async () => {
+    await signInWithPopup(auth, githubProvider);
+  }, []);
+
+  const handleEmailSignIn = useCallback(async (email: string, password: string) => {
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+  }, []);
+
+  const handleEmailRegister = useCallback(
+    async (displayName: string, email: string, password: string) => {
+      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      const cleanName = displayName.trim();
+      if (cleanName) {
+        await updateProfile(cred.user, { displayName: cleanName });
+        setUser((prev) => (prev ? { ...prev, name: cleanName } : prev));
+      }
+      void sendEmailVerification(cred.user).catch(() => {});
+    },
+    []
+  );
+
+  const handleSendPasswordReset = useCallback(async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim());
+  }, []);
+
+  const handleInstagramSessionUser = useCallback(
+    (igSession: { id: string; name: string; username?: string; email?: string; memberSince?: string }) => {
+      const nextIgUser: User = {
+        id: igSession.id,
+        name: igSession.name || (igSession.username ? `@${igSession.username}` : 'Instagram Seeker'),
+        username: igSession.username,
+        email: igSession.email || '',
+        isLoggedIn: true,
+        emailVerified: false,
+        role: 'seeker',
+        memberSince: igSession.memberSince || new Date().getFullYear().toString(),
+        authProvider: 'instagram',
+        hasPasswordProvider: false,
+      };
+      setInstagramUser(nextIgUser);
+      setStaffRole(null);
+      setUser(nextIgUser);
+    },
+    []
+  );
+
   const handleClaimOwnerAccess = useCallback(async () => {
     if (!firebaseUser) {
       return { claimed: false, message: 'Sign in with Google first.' };
@@ -403,25 +511,35 @@ export default function App() {
   }, [firebaseUser]);
 
   const handleLogout = useCallback(async () => {
-    await signOut(auth);
+    if (auth.currentUser) {
+      await signOut(auth);
+    }
+    if (instagramUser) {
+      await fetch('/api/auth/instagram/logout', { method: 'POST' }).catch(() => {});
+      setInstagramUser(null);
+    }
+    setUser(null);
+    setStaffRole(null);
     if (activeTab === 'vault') {
       setActiveTabState('overview');
     }
-  }, [activeTab]);
+  }, [activeTab, instagramUser]);
+
+  const localBucketKey = firebaseUser?.uid || instagramUser?.id || 'guest';
 
   const handleSaveReading = useCallback(
     (entry: ReadingHistoryEntry) => {
       setReadingHistory((prev) => [entry, ...prev]);
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      if (firebaseUser?.uid) {
         void saveUserReading(firebaseUser.uid, entry);
       } else {
         setReadingHistory((current) => {
-          saveReadingHistory('guest', current);
+          saveReadingHistory(localBucketKey, current);
           return current;
         });
       }
     },
-    [firebaseUser]
+    [firebaseUser, localBucketKey]
   );
 
   const handleUpdateReading = useCallback(
@@ -433,15 +551,15 @@ export default function App() {
             : entry
         );
         if (!firebaseUser?.uid) {
-          saveReadingHistory('guest', updated);
+          saveReadingHistory(localBucketKey, updated);
         }
         return updated;
       });
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      if (firebaseUser?.uid) {
         void updateUserReadingSynthesis(firebaseUser.uid, readingId, readingResponse, mood);
       }
     },
-    [firebaseUser]
+    [firebaseUser, localBucketKey]
   );
 
   const handleUpdateReadingTags = useCallback(
@@ -454,15 +572,15 @@ export default function App() {
             : entry
         );
         if (!firebaseUser?.uid) {
-          saveReadingHistory('guest', updated);
+          saveReadingHistory(localBucketKey, updated);
         }
         return updated;
       });
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      if (firebaseUser?.uid) {
         void updateUserReadingTags(firebaseUser.uid, readingId, normalized);
       }
     },
-    [firebaseUser]
+    [firebaseUser, localBucketKey]
   );
 
   const handleDeleteReading = useCallback(
@@ -470,75 +588,86 @@ export default function App() {
       setReadingHistory((prev) => {
         const updated = prev.filter((entry) => entry.id !== readingId);
         if (!firebaseUser?.uid) {
-          saveReadingHistory('guest', updated);
+          saveReadingHistory(localBucketKey, updated);
         }
         return updated;
       });
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      if (firebaseUser?.uid) {
         void deleteUserReading(firebaseUser.uid, readingId);
       }
     },
-    [firebaseUser]
+    [firebaseUser, localBucketKey]
   );
 
   const handleClearHistory = useCallback(() => {
     const currentEntries = [...readingHistory];
     setReadingHistory([]);
-    if (firebaseUser?.uid && firebaseUser.emailVerified) {
+    if (firebaseUser?.uid) {
       currentEntries.forEach((entry) => {
         void deleteUserReading(firebaseUser.uid, entry.id);
       });
     } else {
-      saveReadingHistory('guest', []);
+      saveReadingHistory(localBucketKey, []);
     }
-  }, [firebaseUser, readingHistory]);
+  }, [firebaseUser, localBucketKey, readingHistory]);
 
   const handleBookAppointment = useCallback(
     (appointment: Appointment) => {
       setAppointments((prev) => {
         const updated = [appointment, ...prev];
         if (!firebaseUser?.uid) {
-          saveAppointments('guest', updated);
+          saveAppointments(localBucketKey, updated);
         }
         return updated;
       });
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      if (firebaseUser?.uid) {
         void saveUserAppointment(firebaseUser.uid, appointment);
       }
     },
-    [firebaseUser]
+    [firebaseUser, localBucketKey]
   );
 
   const handleSelectTheme = useCallback(
     (themeId: string) => {
-      const storageKey = firebaseUser?.uid || 'guest';
       setSelectedThemeId(themeId);
-      saveCardBackTheme(storageKey, themeId);
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      saveCardBackTheme(localBucketKey, themeId);
+      if (firebaseUser?.uid) {
         void updateUserThemePreference(firebaseUser.uid, themeId);
       }
     },
-    [firebaseUser]
+    [firebaseUser, localBucketKey]
   );
 
   const handleSelectUiTheme = useCallback(
     (nextTheme: UiThemeMode) => {
-      const storageKey = firebaseUser?.uid || 'guest';
       setUiTheme(nextTheme);
-      saveUiTheme(storageKey, nextTheme);
+      saveUiTheme(localBucketKey, nextTheme);
       applyDocumentUiTheme(nextTheme);
-      if (firebaseUser?.uid && firebaseUser.emailVerified) {
+      if (firebaseUser?.uid) {
         void updateUserUiThemePreference(firebaseUser.uid, nextTheme);
       }
     },
-    [firebaseUser]
+    [firebaseUser, localBucketKey]
   );
 
   const handleSaveCardLore = useCallback(
     async (lore: PrivilegedCardLore) => {
       if (!firebaseUser?.uid) return;
-      await savePrivilegedCardLore(firebaseUser.uid, lore);
-      setCardLoreMap((prev) => ({ ...prev, [lore.cardId]: lore }));
+      const saved = await savePrivilegedCardLore(firebaseUser.uid, lore);
+      setCardLoreMap((prev) => ({ ...prev, [saved.cardId]: saved }));
+    },
+    [firebaseUser]
+  );
+
+  const handleDeleteCardLore = useCallback(
+    async (cardId: string) => {
+      if (!firebaseUser?.uid) return;
+      await deletePrivilegedCardLore(cardId);
+      setCardLoreMap((prev) => {
+        const next = { ...prev };
+        delete next[cardId];
+        return next;
+      });
     },
     [firebaseUser]
   );
@@ -691,6 +820,7 @@ export default function App() {
                 ownerGrant={ownerGrant}
                 isLoadingVault={isLoadingVault}
                 onSaveCardLore={handleSaveCardLore}
+                onDeleteCardLore={handleDeleteCardLore}
                 onSaveOwnerGrant={handleSaveOwnerGrant}
                 onOpenAuth={() => {
                   setAuthReason(null);
@@ -717,6 +847,9 @@ export default function App() {
                   setIsAuthModalOpen(true);
                 }}
                 onClaimOwnerAccess={handleClaimOwnerAccess}
+                onPasswordLinked={() => {
+                  setUser((prev) => (prev ? { ...prev, hasPasswordProvider: true } : prev));
+                }}
                 onLogout={() => {
                   void handleLogout();
                 }}
@@ -732,6 +865,12 @@ export default function App() {
           onClose={() => setIsAuthModalOpen(false)}
           user={user}
           onGoogleLogin={handleGoogleLogin}
+          onFacebookLogin={handleFacebookLogin}
+          onGithubLogin={handleGithubLogin}
+          onInstagramSessionUser={handleInstagramSessionUser}
+          onEmailSignIn={handleEmailSignIn}
+          onEmailRegister={handleEmailRegister}
+          onSendPasswordReset={handleSendPasswordReset}
           onClaimOwnerAccess={handleClaimOwnerAccess}
           onLogout={handleLogout}
           onOpenProfile={() => handleSetActiveTab('profile')}

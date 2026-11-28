@@ -86,6 +86,8 @@ export interface CartItem {
 
 export type StaffRoleType = 'owner' | 'admin';
 
+export type AuthProviderKind = 'google' | 'facebook' | 'instagram' | 'github' | 'password';
+
 export interface User {
   id: string;
   name: string;
@@ -94,6 +96,9 @@ export interface User {
   emailVerified?: boolean;
   role?: StaffRoleType | 'seeker';
   memberSince?: string;
+  authProvider?: AuthProviderKind;
+  hasPasswordProvider?: boolean;
+  username?: string;
 }
 
 export interface AppointmentService {
@@ -117,6 +122,12 @@ export interface Appointment {
   customerPhone: string;
   notes?: string;
   status: 'confirmed' | 'pending' | 'cancelled';
+  paymentStatus?: 'paid' | 'pending' | 'failed';
+  paymentAmount?: number;
+  paymentMethod?: string;
+  paymentReference?: string;
+  nonRefundableAcknowledged?: boolean;
+  paidAt?: string;
   createdAt: string;
 }
 
@@ -210,6 +221,10 @@ export interface PrivilegedCardLore {
   resembles: string;
   astrologicalCorrespondence: string;
   cardBackCipher: string;
+  customVisualUrl?: string;
+  customVisualPrompt?: string;
+  customVisualStyle?: string;
+  isCustomEntry?: boolean;
 }
 
 export interface ReadingPattern {

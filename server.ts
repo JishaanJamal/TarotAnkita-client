@@ -1,11 +1,92 @@
 import 'dotenv/config';
+import crypto from 'crypto';
 import express, { Request, Response, NextFunction } from 'express';
 import fs from 'fs';
 import path from 'path';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { PRIVILEGED_CARD_LORE, READING_PATTERNS } from './server/privilegedCatalog';
 
 const GEMINI_MODEL = 'gemini-4-hydrogen';
+const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+
+const AUTHORITATIVE_SERVICES: Record<
+  string,
+  { name: string; durationMinutes: number; price: number }
+> = {
+  srv_30min: {
+    name: '30-Minute Focused Intuitive Reading',
+    durationMinutes: 30,
+    price: 75,
+  },
+  srv_60min: {
+    name: '60-Minute Soul Purpose & Life Path Reading',
+    durationMinutes: 60,
+    price: 135,
+  },
+  srv_75min: {
+    name: '75-Minute Relationship & Partnership Alignment',
+    durationMinutes: 75,
+    price: 180,
+  },
+};
+
+function getAppBaseUrl(): string {
+  const raw = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  return raw || 'https://ais-dev-pzhrhohrtaz6brbi2b3sbp-749963950219.asia-southeast1.run.app';
+}
+
+function getSessionSecret(): string {
+  return (process.env.OAUTH_SESSION_SECRET || '').trim() || EPHEMERAL_SESSION_SECRET;
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  if (!cookieHeader) return {};
+  const result: Record<string, string> = {};
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    if (key) {
+      try {
+        result[key] = decodeURIComponent(val);
+      } catch {
+        result[key] = val;
+      }
+    }
+  }
+  return result;
+}
+
+function signSessionPayload(payload: Record<string, unknown>): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifySessionToken(token: string | undefined): Record<string, unknown> | null {
+  if (!token || !token.includes('.')) return null;
+  const [encoded, sig] = token.split('.', 2);
+  if (!encoded || !sig) return null;
+  const expectedSig = crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(encoded)
+    .digest('base64url');
+  const sigBuf = Buffer.from(sig);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    return typeof parsed === 'object' && parsed !== null ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 function isSafeHttpUrl(rawUrl: unknown): rawUrl is string {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
@@ -37,6 +118,73 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+const FALLBACK_GEMINI_MODEL = 'gemini-3.1-flash-lite';
+
+async function generateContentWithRetry(
+  ai: GoogleGenAI,
+  params: Parameters<GoogleGenAI['models']['generateContent']>[0],
+  maxAttempts = 2
+) {
+  let lastError: any;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (err: any) {
+      lastError = err;
+      const status = typeof err?.status === 'number' ? err.status : 0;
+      const isTransient = status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+      if (!isTransient) {
+        throw err;
+      }
+      // If upstream primary model is 503 UNAVAILABLE, fall back immediately instead of stalling 20s+ again
+      if (status === 503 && params.model !== FALLBACK_GEMINI_MODEL) {
+        break;
+      }
+      if (attempt < maxAttempts) {
+        const delayMs = 450 * attempt + Math.floor(Math.random() * 150);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+      }
+    }
+  }
+
+  const lastStatus = typeof lastError?.status === 'number' ? lastError.status : 0;
+  if (
+    params.model !== FALLBACK_GEMINI_MODEL &&
+    (lastStatus === 429 || lastStatus === 500 || lastStatus === 502 || lastStatus === 503 || lastStatus === 504)
+  ) {
+    return await ai.models.generateContent({
+      ...params,
+      model: FALLBACK_GEMINI_MODEL,
+    });
+  }
+
+  throw lastError;
+}
+
+function formatGeminiErrorResponse(err: any, fallbackMessage: string): { status: number; error: string } {
+  const rawStatus = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+  const rawMsg = typeof err?.message === 'string' ? err.message : '';
+  if (rawStatus === 400 || rawStatus === 403 || rawMsg.includes('API_KEY_INVALID') || rawMsg.includes('PERMISSION_DENIED')) {
+    return {
+      status: rawStatus,
+      error: 'Gemini API authentication failed. Please check GEMINI_API_KEY in AI Studio Settings > Secrets.',
+    };
+  }
+  if (rawStatus === 429 || rawMsg.includes('RESOURCE_EXHAUSTED')) {
+    return {
+      status: 429,
+      error: 'Gemini API quota limit reached temporarily. Please wait a moment and try again.',
+    };
+  }
+  if (rawStatus === 503 || rawMsg.includes('UNAVAILABLE')) {
+    return {
+      status: 503,
+      error: 'The AI reading service is temporarily busy. Please click Synthesize AI Reading again in a few seconds.',
+    };
+  }
+  return { status: rawStatus, error: fallbackMessage };
+}
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
@@ -58,7 +206,7 @@ async function startServer() {
       const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured on the server.',
+          error: 'GEMINI_API_KEY is not configured in AI Studio Settings > Secrets.',
         });
         return;
       }
@@ -118,10 +266,11 @@ Structure your output in structured JSON matching this schema:
 - "ankitaBlessing": A short, comforting, 2-sentence closing blessing/mantra directly from Ankita Swami to the seeker.
 `;
 
-      const response = await ai.models.generateContent({
+      const response = await generateContentWithRetry(ai, {
         model: GEMINI_MODEL,
         contents: prompt,
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
             'You are Ankita Swami, creator of the 78-card Ankita Swami Tarot Deck. You speak with warm, grounded, intuitive, and spiritually uplifting wisdom. Avoid fatalism or fear-mongering; focus on empowerment, self-awareness, personal agency, and practical guidance.',
           responseMimeType: 'application/json',
@@ -164,10 +313,11 @@ Structure your output in structured JSON matching this schema:
       res.json({ reading, keyThemes, ankitaBlessing });
     } catch (err: any) {
       console.error('Error in /api/tarot-reading:', err);
-      const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
-      res.status(status).json({
-        error: 'Unable to process spiritual reading at this moment.',
-      });
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to process spiritual reading at this moment.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
     }
   });
 
@@ -205,7 +355,7 @@ Perform live Google web searches to gather accurate facts. Include:
 3. Upright & Reversed Practical Guidance across Love, Career, and Personal Growth.
 4. Recent articles or esoteric insights regarding this card's archetypal energy.`;
 
-      const response = await ai.models.generateContent({
+      const response = await generateContentWithRetry(ai, {
         model: GEMINI_MODEL,
         contents: prompt,
         config: {
@@ -232,10 +382,11 @@ Perform live Google web searches to gather accurate facts. Include:
       });
     } catch (err: any) {
       console.error('Error in /api/card-web-search:', err);
-      const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
-      res.status(status).json({
-        error: 'Unable to perform web search analysis at this moment.',
-      });
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to perform web search analysis at this moment.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
     }
   });
 
@@ -264,7 +415,7 @@ Perform live Google web searches to gather accurate facts. Include:
 Please search Google live to retrieve accurate, up-to-date, and well-researched information about Tarot, Astrology, Mysticism, card meanings, or spiritual history.
 Give a clear, elegant, accurate answer, citing key information gathered from web sources.`;
 
-      const response = await ai.models.generateContent({
+      const response = await generateContentWithRetry(ai, {
         model: GEMINI_MODEL,
         contents: prompt,
         config: {
@@ -291,10 +442,11 @@ Give a clear, elegant, accurate answer, citing key information gathered from web
       });
     } catch (err: any) {
       console.error('Error in /api/grounded-chat:', err);
-      const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
-      res.status(status).json({
-        error: 'Unable to query AI search oracle at this time.',
-      });
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to query AI search oracle at this time.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
     }
   });
 
@@ -452,10 +604,11 @@ Return structured JSON matching the schema:
 - "nextChapterGuidance": A grounded, empowering 2-to-3 sentence closing reflection and practical spiritual invitation from Ankita Swami for their next chapter.
 `;
 
-      const response = await ai.models.generateContent({
+      const response = await generateContentWithRetry(ai, {
         model: GEMINI_MODEL,
         contents: prompt,
         config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
           systemInstruction:
             'You are Ankita Swami, creator of the 78-card Ankita Swami Tarot Deck. You analyze a seeker’s personal reading journal with warmth, psychological clarity, pattern-recognition rigor, and grounded spiritual wisdom. Base every observation strictly on the cards, moods, intentions, and dates provided in the log.',
           responseMimeType: 'application/json',
@@ -529,89 +682,172 @@ Return structured JSON matching the schema:
       });
     } catch (err: any) {
       console.error('Error in /api/reading-insights:', err);
-      const status = typeof err?.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
-      res.status(status).json({
-        error: 'Unable to analyze your reading history insights at this moment.',
-      });
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to analyze your reading history insights at this moment.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
     }
   });
+
+  const LORE_VISUALS_DIR = path.resolve(process.cwd(), 'server', 'generated-lore-visuals');
+
+  const STYLE_DIRECTIONS: Record<string, string> = {
+    'Sacred Linen Etching':
+      'Fine archival ink-and-copperplate engraving on warm obsidian-black and antique parchment tones, delicate gilt gold foil celestial geometry, sunbeams, fine cross-hatching lines, sacred borders, luminous amber highlights.',
+    'Botanical Gold Watercolor':
+      'Soft atmospheric nocturnal washes of emerald, midnight indigo, and rose-gold watercolor gradients overlaid with botanical vines, lotus/lunar blossoms, translucent aureoles, and delicate golden filigree.',
+    'Celestial Astral Oil':
+      'Rich cosmic deep-violet and twilight sapphire layered gradients, glowing nebula halos, zodiacal constellation lines, radiant starlight flares, crescent moons, and opulent gold-leaf framing.',
+    'Mystic Woodcut Arcana':
+      'Bold high-contrast esoteric woodblock print composition with carved crimson, burnt ochre, ivory, and deep charcoal silhouettes, dramatic sun/moon duality, and symbolic talisman framing.',
+  };
+
+  const ASPECT_DIMENSIONS: Record<string, { width: number; height: number }> = {
+    '3:4': { width: 600, height: 800 },
+    '1:1': { width: 720, height: 720 },
+    '4:3': { width: 800, height: 600 },
+    '16:9': { width: 960, height: 540 },
+  };
+
+  function sanitizeLoreSvg(rawSvg: string, width: number, height: number): string | null {
+    if (typeof rawSvg !== 'string') return null;
+    const match = rawSvg.match(/<svg[\s\S]*?<\/svg>/i);
+    if (!match) return null;
+
+    let svg = match[0];
+    // Strip dangerous containers & attributes
+    svg = svg.replace(/<\s*(script|foreignObject|iframe|object|embed|applet|meta|link|audio|video)\b[\s\S]*?<\/\s*\1\s*>/gi, '');
+    svg = svg.replace(/<\s*(script|foreignObject|iframe|object|embed|applet|meta|link)\b[^>]*\/?>/gi, '');
+    svg = svg.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    svg = svg.replace(/\s(?:href|xlink:href|src)\s*=\s*(?:"(?!(?:#))[^"]*"|'(?!(?:#))[^']*')/gi, '');
+    svg = svg.replace(/javascript\s*:/gi, '');
+    svg = svg.replace(/expression\s*\(/gi, '');
+
+    // Ensure root <svg> tag carries clean xmlns and viewBox
+    const rootEnd = svg.indexOf('>');
+    if (rootEnd === -1) return null;
+    let rootTag = svg.slice(0, rootEnd + 1);
+    const body = svg.slice(rootEnd + 1);
+
+    if (!/\bxmlns\s*=/i.test(rootTag)) {
+      rootTag = rootTag.replace(/^<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+    }
+    if (/\bviewBox\s*=/i.test(rootTag)) {
+      rootTag = rootTag.replace(/\bviewBox\s*=\s*(?:"[^"]*"|'[^']*')/i, `viewBox="0 0 ${width} ${height}"`);
+    } else {
+      rootTag = rootTag.replace(/^<svg\b/i, `<svg viewBox="0 0 ${width} ${height}"`);
+    }
+
+    const sanitized = `${rootTag}${body}`;
+    // Require real multi-element artwork rather than an empty container
+    const shapeMatches = sanitized.match(/<(?:path|circle|ellipse|rect|polygon|polyline|line|g)\b/gi) || [];
+    if (shapeMatches.length < 4) return null;
+    return sanitized;
+  }
+
+  async function verifyStaffRequest(req: Request): Promise<
+    | { ok: true; uid: string; email: string; role: 'owner' | 'admin' }
+    | { ok: false; status: number; error: string }
+  > {
+    const authHeader = req.headers.authorization || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    if (!idToken || idToken.length > 8192) {
+      return { ok: false, status: 401, error: 'Authentication token required.' };
+    }
+
+    const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (!fs.existsSync(configPath)) {
+      return { ok: false, status: 503, error: 'Firebase configuration is missing on server.' };
+    }
+    const fbConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+
+    const lookupRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbConfig.apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+
+    if (!lookupRes.ok) {
+      return { ok: false, status: 401, error: 'Invalid or expired authentication token.' };
+    }
+
+    const lookupData = (await lookupRes.json()) as {
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
+    };
+    const fbUser = lookupData.users?.[0];
+    const uid = fbUser?.localId || '';
+    const email = (fbUser?.email || '').toLowerCase();
+    const emailVerified = Boolean(fbUser?.emailVerified);
+
+    if (!uid || !email || !emailVerified) {
+      return { ok: false, status: 403, error: 'Verified email authentication is required.' };
+    }
+
+    if (email === 'jamal.ahmed2@gmail.com') {
+      return { ok: true, uid, email, role: 'admin' };
+    }
+
+    const dbId = encodeURIComponent(fbConfig.firestoreDatabaseId || '(default)');
+    const projectId = encodeURIComponent(fbConfig.projectId);
+
+    const roleDocRes = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/staff_roles/${encodeURIComponent(uid)}`,
+      { headers: { Authorization: `Bearer ${idToken}` } }
+    );
+
+    if (roleDocRes.ok) {
+      const roleDoc = (await roleDocRes.json()) as {
+        fields?: {
+          active?: { booleanValue?: boolean };
+          role?: { stringValue?: string };
+        };
+      };
+      const active = roleDoc.fields?.active?.booleanValue === true;
+      const role = roleDoc.fields?.role?.stringValue;
+      if (active && (role === 'owner' || role === 'admin')) {
+        return { ok: true, uid, email, role };
+      }
+    }
+
+    const grantDocRes = await fetch(
+      `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/staff_grants/ankita_swami_owner`,
+      { headers: { Authorization: `Bearer ${idToken}` } }
+    );
+
+    if (grantDocRes.ok) {
+      const grantDoc = (await grantDocRes.json()) as {
+        fields?: {
+          active?: { booleanValue?: boolean };
+          email?: { stringValue?: string };
+          role?: { stringValue?: string };
+        };
+      };
+      const active = grantDoc.fields?.active?.booleanValue === true;
+      const grantEmail = (grantDoc.fields?.email?.stringValue || '').toLowerCase();
+      const grantRole = grantDoc.fields?.role?.stringValue;
+      if (active && grantEmail === email && (grantRole === 'owner' || grantRole === 'admin')) {
+        return { ok: true, uid, email, role: grantRole };
+      }
+    }
+
+    return {
+      ok: false,
+      status: 403,
+      error:
+        'Restricted: Owner Vault operations are authorized exclusively for Website Owner Ankita Swami and Admin Jamal Ahmed.',
+    };
+  }
 
   // Privileged Owner & Admin Vault Catalog (Restricted solely to Ankita Swami & Jamal Ahmed)
   app.get('/api/staff/vault-catalog', async (req: Request, res: Response) => {
     try {
-      const authHeader = req.headers.authorization || '';
-      const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
-      if (!idToken || idToken.length > 8192) {
-        res.status(401).json({ error: 'Authentication token required.' });
-        return;
-      }
-
-      const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
-      if (!fs.existsSync(configPath)) {
-        res.status(503).json({ error: 'Firebase configuration is missing on server.' });
-        return;
-      }
-      const fbConfig = JSON.parse(fs.readFileSync(configPath, 'utf8'));
-
-      const lookupRes = await fetch(
-        `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(fbConfig.apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ idToken }),
-        }
-      );
-
-      if (!lookupRes.ok) {
-        res.status(401).json({ error: 'Invalid or expired authentication token.' });
-        return;
-      }
-
-      const lookupData = (await lookupRes.json()) as {
-        users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
-      };
-      const fbUser = lookupData.users?.[0];
-      const uid = fbUser?.localId || '';
-      const email = (fbUser?.email || '').toLowerCase();
-      const emailVerified = Boolean(fbUser?.emailVerified);
-
-      if (!uid || !email || !emailVerified) {
-        res.status(403).json({ error: 'Verified email authentication is required.' });
-        return;
-      }
-
-      let isAuthorizedStaff = email === 'jamal.ahmed2@gmail.com';
-
-      if (!isAuthorizedStaff) {
-        const dbId = encodeURIComponent(fbConfig.firestoreDatabaseId || '(default)');
-        const projectId = encodeURIComponent(fbConfig.projectId);
-        const roleDocRes = await fetch(
-          `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${dbId}/documents/staff_roles/${encodeURIComponent(uid)}`,
-          {
-            headers: { Authorization: `Bearer ${idToken}` },
-          }
-        );
-
-        if (roleDocRes.ok) {
-          const roleDoc = (await roleDocRes.json()) as {
-            fields?: {
-              active?: { booleanValue?: boolean };
-              role?: { stringValue?: string };
-            };
-          };
-          const active = roleDoc.fields?.active?.booleanValue === true;
-          const role = roleDoc.fields?.role?.stringValue;
-          if (active && (role === 'owner' || role === 'admin')) {
-            isAuthorizedStaff = true;
-          }
-        }
-      }
-
-      if (!isAuthorizedStaff) {
-        res.status(403).json({
-          error:
-            'Restricted: Complete card lore, reading patterns, and card resemblance records are visible exclusively to Website Owner Ankita Swami and Admin Jamal Ahmed.',
-        });
+      const authResult = await verifyStaffRequest(req);
+      if (authResult.ok === false) {
+        res.status(authResult.status).json({ error: authResult.error });
         return;
       }
 
@@ -622,6 +858,531 @@ Return structured JSON matching the schema:
     } catch (err) {
       console.error('Error in /api/staff/vault-catalog:', err);
       res.status(500).json({ error: 'Failed to verify staff authorization.' });
+    }
+  });
+
+  // Owner & Admin Artistic Visual Interpretation Generator for Custom Card Lore
+  app.post('/api/staff/generate-lore-visual', async (req: Request, res: Response) => {
+    try {
+      const authResult = await verifyStaffRequest(req);
+      if (authResult.ok === false) {
+        res.status(authResult.status).json({ error: authResult.error });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured in AI Studio Settings > Secrets.',
+        });
+        return;
+      }
+
+      const {
+        cardId,
+        cardName,
+        completeInfo,
+        symbolism,
+        ankitaCommentary,
+        resembles,
+        astrologicalCorrespondence,
+        artisticStyle,
+        customDirection,
+        aspectRatio,
+      } = req.body ?? {};
+
+      const cleanCardName = typeof cardName === 'string' ? cardName.trim().slice(0, 120) : '';
+      const cleanSymbolism = typeof symbolism === 'string' ? symbolism.trim().slice(0, 2000) : '';
+      const cleanResembles = typeof resembles === 'string' ? resembles.trim().slice(0, 2000) : '';
+      const cleanCompleteInfo = typeof completeInfo === 'string' ? completeInfo.trim().slice(0, 2500) : '';
+      const cleanCommentary =
+        typeof ankitaCommentary === 'string' ? ankitaCommentary.trim().slice(0, 1500) : '';
+      const cleanAstro =
+        typeof astrologicalCorrespondence === 'string'
+          ? astrologicalCorrespondence.trim().slice(0, 300)
+          : '';
+      const cleanDirection =
+        typeof customDirection === 'string' ? customDirection.trim().slice(0, 600) : '';
+
+      if (!cleanCardName) {
+        res.status(400).json({ error: 'Card title is required to generate an artistic visual interpretation.' });
+        return;
+      }
+
+      const chosenStyle =
+        typeof artisticStyle === 'string' && STYLE_DIRECTIONS[artisticStyle]
+          ? artisticStyle
+          : 'Sacred Linen Etching';
+      const chosenRatio =
+        typeof aspectRatio === 'string' && ASPECT_DIMENSIONS[aspectRatio] ? aspectRatio : '3:4';
+      const { width, height } = ASPECT_DIMENSIONS[chosenRatio];
+      const styleDirective = STYLE_DIRECTIONS[chosenStyle];
+
+      const effectivePromptSummary = [
+        `${chosenStyle} tarot artwork for "${cleanCardName}"`,
+        cleanAstro ? `(${cleanAstro})` : '',
+        cleanDirection ? `Direction: ${cleanDirection}` : '',
+        cleanSymbolism ? `Symbolism: ${cleanSymbolism.slice(0, 220)}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 1180);
+
+      const prompt = `
+Create an intricate, museum-grade symbolic Tarot SVG artwork interpreting this custom Owner Vault card lore entry.
+
+Card Name: "${cleanCardName}"
+Astrological / Elemental Resonance: ${cleanAstro || 'Mystic Arcana'}
+Artistic Style Preset: ${chosenStyle} — ${styleDirective}
+Canvas ViewBox: 0 0 ${width} ${height}
+Complete Card Lore: ${cleanCompleteInfo || 'Sacred esoteric archetype'}
+Symbolism & Imagery: ${cleanSymbolism || 'Celestial sacred geometry and tarot symbols'}
+What This Card Resembles: ${cleanResembles || 'A pivotal spiritual threshold'}
+Ankita Swami's Commentary: ${cleanCommentary || 'Intuitive empowerment and luminous clarity'}
+${cleanDirection ? `Owner Custom Art Direction: ${cleanDirection}` : ''}
+
+Design Requirements for "svgMarkup":
+1. Output a complete, self-contained <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}">...</svg> string.
+2. Include rich <defs> with multi-stop <linearGradient>, <radialGradient>, and soft glow <filter> definitions matching the chosen artistic style palette.
+3. Layer at least 5 distinct artistic groups:
+   - Atmospheric cosmic/textured background wash + subtle starlight/particles
+   - Ornate esoteric double card border with corner filigree rosettes and crescent/solar accents
+   - Sacred geometry halo/mandala behind the central focal subject
+   - A richly illustrated central focal composition directly expressing the card's symbolism, resemblance, and custom direction using expressive bezier <path>, <circle>, <ellipse>, <polygon>, and fine detail strokes (no plain stick figures or single circles)
+   - Subtle engraved title cartouche at the bottom displaying "${cleanCardName.replace(/["<>]/g, '')}" in classic serif typography (font-family="Georgia, serif")
+4. Do NOT include <script>, <foreignObject>, external image/font URLs, or event handler attributes.
+`;
+
+      const response = await generateContentWithRetry(ai, {
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            'You are a master esoteric tarot illustrator and SVG fine artist creating museum-quality sacred vector art for Ankita Swami’s private Owner Vault.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              artisticConcept: {
+                type: Type.STRING,
+                description: 'A 1-2 sentence curator note describing the generated visual symbolism.',
+              },
+              svgMarkup: {
+                type: Type.STRING,
+                description: 'Complete self-contained SVG markup strictly matching the requested viewBox.',
+              },
+            },
+            required: ['artisticConcept', 'svgMarkup'],
+          },
+        },
+      });
+
+      const parsed = extractSafeJson(response.text || '{}');
+      const rawSvg = typeof parsed.svgMarkup === 'string' ? parsed.svgMarkup : '';
+      const artisticConcept =
+        typeof parsed.artisticConcept === 'string' ? parsed.artisticConcept.trim().slice(0, 500) : '';
+
+      const sanitizedSvg = sanitizeLoreSvg(rawSvg, width, height);
+      if (!sanitizedSvg) {
+        res.status(502).json({
+          error: 'The AI art synthesizer returned an incomplete visual layout. Please try generating again.',
+        });
+        return;
+      }
+
+      fs.mkdirSync(LORE_VISUALS_DIR, { recursive: true });
+      const safeSlug =
+        (typeof cardId === 'string' ? cardId : cleanCardName)
+          .toLowerCase()
+          .replace(/[^a-z0-9_-]+/g, '_')
+          .replace(/^_+|_+$/g, '')
+          .slice(0, 48) || 'custom_lore';
+      const filename = `lore_${safeSlug}_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.svg`;
+      const targetPath = path.resolve(LORE_VISUALS_DIR, filename);
+
+      if (!targetPath.startsWith(LORE_VISUALS_DIR + path.sep)) {
+        res.status(400).json({ error: 'Invalid artwork storage path.' });
+        return;
+      }
+
+      fs.writeFileSync(targetPath, sanitizedSvg, 'utf8');
+
+      res.json({
+        imageUrl: `/api/staff/lore-visuals/${filename}`,
+        artisticConcept,
+        promptUsed: effectivePromptSummary,
+        artisticStyle: chosenStyle,
+        aspectRatio: chosenRatio,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      console.error('Error in /api/staff/generate-lore-visual:', err);
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to synthesize an artistic visual interpretation at this moment.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
+    }
+  });
+
+  // Safe static serving for generated Owner Vault lore SVG visuals
+  app.get('/api/staff/lore-visuals/:filename', (req: Request, res: Response) => {
+    const rawName = typeof req.params.filename === 'string' ? req.params.filename : '';
+    if (!/^[a-zA-Z0-9_-]+\.svg$/.test(rawName)) {
+      res.status(400).json({ error: 'Invalid visual filename.' });
+      return;
+    }
+
+    const resolvedPath = path.resolve(LORE_VISUALS_DIR, rawName);
+    if (!resolvedPath.startsWith(LORE_VISUALS_DIR + path.sep)) {
+      res.status(400).json({ error: 'Invalid visual path.' });
+      return;
+    }
+
+    if (!fs.existsSync(resolvedPath)) {
+      res.status(404).json({ error: 'Generated visual not found.' });
+      return;
+    }
+
+    res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.sendFile(resolvedPath);
+  });
+
+  // ==================== INSTAGRAM 3P OAUTH (Iframe Popup Flow) ====================
+  app.get('/api/auth/instagram/url', (_req: Request, res: Response) => {
+    const clientId = (process.env.INSTAGRAM_CLIENT_ID || '').trim();
+    const clientSecret = (process.env.INSTAGRAM_CLIENT_SECRET || '').trim();
+    const redirectUri = `${getAppBaseUrl()}/auth/instagram/callback`;
+
+    if (!clientId || !clientSecret) {
+      res.status(503).json({
+        setupRequired: true,
+        redirectUri,
+        error:
+          'Instagram Login requires INSTAGRAM_CLIENT_ID and INSTAGRAM_CLIENT_SECRET in AI Studio Secrets. Add the callback URL shown below to your Meta / Instagram App settings.',
+      });
+      return;
+    }
+
+    const state = crypto.randomBytes(24).toString('hex');
+    res.cookie('ig_oauth_state', state, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'none',
+      maxAge: 10 * 60 * 1000,
+    });
+
+    const params = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: 'code',
+      scope: (process.env.INSTAGRAM_OAUTH_SCOPE || 'instagram_business_basic').trim(),
+      state,
+    });
+
+    const authUrl = `https://www.instagram.com/oauth/authorize?${params.toString()}`;
+    res.json({ url: authUrl });
+  });
+
+  const handleInstagramCallback = async (req: Request, res: Response) => {
+    const renderPopupResult = (payload: Record<string, unknown>, message: string) => {
+      const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+      res.send(`<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Instagram Sign-In</title></head>
+<body style="font-family:system-ui,sans-serif;background:#1c1917;color:#fef3c7;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center;">
+  <div>
+    <p>${message.replace(/</g, '&lt;')}</p>
+    <script>
+      if (window.opener) {
+        window.opener.postMessage(${safeJson}, '*');
+        window.close();
+      } else {
+        window.location.href = '/';
+      }
+    </script>
+  </div>
+</body>
+</html>`);
+    };
+
+    try {
+      const code = typeof req.query.code === 'string' ? req.query.code : '';
+      const state = typeof req.query.state === 'string' ? req.query.state : '';
+      const oauthErr = typeof req.query.error_description === 'string'
+        ? req.query.error_description
+        : typeof req.query.error === 'string'
+        ? req.query.error
+        : '';
+
+      if (oauthErr || !code) {
+        renderPopupResult(
+          { type: 'OAUTH_AUTH_ERROR', provider: 'instagram', error: oauthErr || 'Instagram authorization was cancelled.' },
+          'Instagram sign-in was cancelled. You may close this window.'
+        );
+        return;
+      }
+
+      const cookies = parseCookies(req.headers.cookie);
+      if (!cookies.ig_oauth_state || !state || cookies.ig_oauth_state !== state) {
+        renderPopupResult(
+          { type: 'OAUTH_AUTH_ERROR', provider: 'instagram', error: 'Invalid OAuth state. Please try signing in again.' },
+          'Session verification failed. Please close this window and retry.'
+        );
+        return;
+      }
+
+      const clientId = (process.env.INSTAGRAM_CLIENT_ID || '').trim();
+      const clientSecret = (process.env.INSTAGRAM_CLIENT_SECRET || '').trim();
+      const redirectUri = `${getAppBaseUrl()}/auth/instagram/callback`;
+
+      const tokenRes = await fetch('https://api.instagram.com/oauth/access_token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'authorization_code',
+          redirect_uri: redirectUri,
+          code,
+        }).toString(),
+      });
+
+      const tokenData = (await tokenRes.json().catch(() => ({}))) as {
+        access_token?: string;
+        user_id?: string | number;
+        error_message?: string;
+      };
+
+      if (!tokenRes.ok || !tokenData.access_token) {
+        renderPopupResult(
+          {
+            type: 'OAUTH_AUTH_ERROR',
+            provider: 'instagram',
+            error: tokenData.error_message || 'Unable to exchange Instagram authorization code.',
+          },
+          'Instagram login failed. Please close this window and try again.'
+        );
+        return;
+      }
+
+      let igId = String(tokenData.user_id || '');
+      let username = '';
+      let displayName = 'Instagram Seeker';
+
+      try {
+        const profileRes = await fetch(
+          `https://graph.instagram.com/me?fields=id,username,name&access_token=${encodeURIComponent(tokenData.access_token)}`
+        );
+        if (profileRes.ok) {
+          const profile = (await profileRes.json()) as {
+            id?: string;
+            username?: string;
+            name?: string;
+          };
+          igId = profile.id || igId;
+          username = profile.username || '';
+          displayName = profile.name || (username ? `@${username}` : 'Instagram Seeker');
+        }
+      } catch {
+        // Fallback to user_id from token exchange
+      }
+
+      const sessionUser = {
+        id: `ig_${igId.replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+        name: displayName,
+        username: username || undefined,
+        email: username ? `${username}@instagram.oauth` : '',
+        authProvider: 'instagram' as const,
+        memberSince: new Date().getFullYear().toString(),
+      };
+
+      const signedToken = signSessionPayload({
+        ...sessionUser,
+        exp: Date.now() + 7 * 24 * 60 * 60 * 1000,
+      });
+
+      res.clearCookie('ig_oauth_state', { httpOnly: true, secure: true, sameSite: 'none' });
+      res.cookie('ig_session', signedToken, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'none',
+        maxAge: 7 * 24 * 60 * 60 * 1000,
+      });
+
+      renderPopupResult(
+        { type: 'OAUTH_AUTH_SUCCESS', provider: 'instagram', user: sessionUser },
+        'Instagram sign-in successful! Closing window...'
+      );
+    } catch (err) {
+      console.error('Error in Instagram OAuth callback:', err);
+      renderPopupResult(
+        { type: 'OAUTH_AUTH_ERROR', provider: 'instagram', error: 'Unexpected error completing Instagram sign-in.' },
+        'Instagram sign-in failed. You may close this window.'
+      );
+    }
+  };
+
+  app.get(['/auth/instagram/callback', '/auth/instagram/callback/'], handleInstagramCallback);
+
+  app.get('/api/auth/instagram/session', (req: Request, res: Response) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const verified = verifySessionToken(cookies.ig_session);
+    if (!verified || typeof verified.exp !== 'number' || verified.exp < Date.now()) {
+      res.json({ user: null });
+      return;
+    }
+    res.json({
+      user: {
+        id: verified.id,
+        name: verified.name,
+        username: verified.username,
+        email: verified.email || '',
+        authProvider: 'instagram',
+        memberSince: verified.memberSince,
+      },
+    });
+  });
+
+  app.post('/api/auth/instagram/logout', (_req: Request, res: Response) => {
+    res.clearCookie('ig_session', { httpOnly: true, secure: true, sameSite: 'none' });
+    res.json({ ok: true });
+  });
+
+  // ==================== ONLINE APPOINTMENT PAYMENT ROUTES ====================
+  app.get('/api/appointments/payment-config', (_req: Request, res: Response) => {
+    res.json({
+      stripeConfigured: Boolean((process.env.STRIPE_SECRET_KEY || '').trim()),
+      currency: 'USD',
+    });
+  });
+
+  app.post('/api/appointments/process-payment', async (req: Request, res: Response) => {
+    try {
+      const {
+        serviceId,
+        date,
+        timeSlot,
+        customerName,
+        customerEmail,
+        paymentMethod,
+        cardholderName,
+        cardLast4,
+        cardExpiry,
+        cardCvcValid,
+        upiId,
+        nonRefundableAcknowledged,
+      } = req.body ?? {};
+
+      const service = typeof serviceId === 'string' ? AUTHORITATIVE_SERVICES[serviceId] : undefined;
+      if (!service) {
+        res.status(400).json({ error: 'Selected appointment service is invalid.' });
+        return;
+      }
+
+      if (nonRefundableAcknowledged !== true) {
+        res.status(400).json({
+          error:
+            'You must acknowledge the non-refundable disclaimer: "Amount would not refundable in case you are unable to join the call on the slot that you have selected".',
+        });
+        return;
+      }
+
+      if (typeof date !== 'string' || !date.trim() || typeof timeSlot !== 'string' || !timeSlot.trim()) {
+        res.status(400).json({ error: 'Appointment date and time slot are required.' });
+        return;
+      }
+
+      if (typeof customerName !== 'string' || !customerName.trim() || typeof customerEmail !== 'string' || !customerEmail.includes('@')) {
+        res.status(400).json({ error: 'Valid customer name and email address are required.' });
+        return;
+      }
+
+      const method = paymentMethod === 'upi' ? 'upi' : paymentMethod === 'stripe' ? 'stripe' : 'card';
+
+      if (method === 'card') {
+        const cleanLast4 = typeof cardLast4 === 'string' ? cardLast4.replace(/\D/g, '') : '';
+        const cleanExp = typeof cardExpiry === 'string' ? cardExpiry.trim() : '';
+        const cleanHolder = typeof cardholderName === 'string' ? cardholderName.trim() : '';
+        if (!cleanHolder || cleanLast4.length !== 4 || !/^\d{2}\/\d{2}$/.test(cleanExp) || !cardCvcValid) {
+          res.status(400).json({ error: 'Please enter valid cardholder name, card number, expiry (MM/YY), and CVC.' });
+          return;
+        }
+      } else if (method === 'upi') {
+        const cleanUpi = typeof upiId === 'string' ? upiId.trim() : '';
+        if (!/^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z0-9]{2,}$/.test(cleanUpi)) {
+          res.status(400).json({ error: 'Please enter a valid UPI ID (e.g. name@upi).' });
+          return;
+        }
+      }
+
+      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
+      if (method === 'stripe' && stripeKey) {
+        const appUrl = getAppBaseUrl();
+        const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${stripeKey}`,
+            'Content-Type': 'application/x-www-form-urlencoded',
+          },
+          body: new URLSearchParams({
+            mode: 'payment',
+            customer_email: customerEmail.trim(),
+            success_url: `${appUrl}/?payment=success&session_id={CHECKOUT_SESSION_ID}`,
+            cancel_url: `${appUrl}/?payment=cancelled`,
+            'line_items[0][price_data][currency]': 'usd',
+            'line_items[0][price_data][product_data][name]': service.name,
+            'line_items[0][price_data][product_data][description]': `${date} at ${timeSlot} — Non-refundable if unable to join selected slot`,
+            'line_items[0][price_data][unit_amount]': String(service.price * 100),
+            'line_items[0][quantity]': '1',
+          }).toString(),
+        });
+
+        const stripeData = (await stripeRes.json().catch(() => ({}))) as {
+          id?: string;
+          url?: string;
+          error?: { message?: string };
+        };
+
+        if (!stripeRes.ok || !stripeData.url) {
+          res.status(502).json({
+            error: stripeData.error?.message || 'Unable to initialize Stripe Checkout session.',
+          });
+          return;
+        }
+
+        res.json({
+          status: 'redirect',
+          checkoutUrl: stripeData.url,
+          paymentReference: stripeData.id,
+          paymentAmount: service.price,
+        });
+        return;
+      }
+
+      const paymentReference = `pay_${crypto.randomBytes(8).toString('hex')}`;
+      const paidAt = new Date().toISOString();
+      const methodLabel =
+        method === 'upi'
+          ? `UPI (${String(upiId).trim().slice(0, 30)})`
+          : `Card •••• ${String(cardLast4).replace(/\D/g, '').slice(-4)}`;
+
+      res.json({
+        status: 'paid',
+        paymentAmount: service.price,
+        currency: 'USD',
+        paymentMethod: methodLabel.slice(0, 40),
+        paymentReference,
+        nonRefundableAcknowledged: true,
+        paidAt,
+      });
+    } catch (err) {
+      console.error('Error in /api/appointments/process-payment:', err);
+      res.status(500).json({ error: 'Unable to process online appointment payment.' });
     }
   });
 

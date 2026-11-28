@@ -31,7 +31,7 @@ service cloud.firestore {
     }
 
     function isOwner(userId) {
-      return isVerifiedUser() && request.auth.uid == userId;
+      return isSignedIn() && request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -54,7 +54,7 @@ service cloud.firestore {
         data.uid == userId &&
         data.uid == request.auth.uid &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
-        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.email is string && data.email.size() <= 160 &&
         data.selectedThemeId in ['classic-gold', 'lunar-obsidian', 'botanical-emerald', 'astral-crimson'] &&
         (!('uiTheme' in data) || data.uiTheme in ['stone', 'celestial']) &&
         data.memberSince is string && data.memberSince.size() >= 4 && data.memberSince.size() <= 10 &&
@@ -88,7 +88,12 @@ service cloud.firestore {
 
     function isValidAppointmentRecord(data, userId, appointmentId) {
       return data.keys().hasAll(['id', 'userId', 'serviceId', 'serviceName', 'durationMinutes', 'price', 'date', 'timeSlot', 'customerName', 'customerEmail', 'customerPhone', 'status', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'userId', 'serviceId', 'serviceName', 'durationMinutes', 'price', 'date', 'timeSlot', 'customerName', 'customerEmail', 'customerPhone', 'notes', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'serviceId', 'serviceName', 'durationMinutes', 'price',
+          'date', 'timeSlot', 'customerName', 'customerEmail', 'customerPhone', 'notes', 'status',
+          'paymentStatus', 'paymentAmount', 'paymentMethod', 'paymentReference', 'nonRefundableAcknowledged', 'paidAt',
+          'createdAt', 'updatedAt'
+        ]) &&
         isValidId(data.id) &&
         data.id == appointmentId &&
         isValidId(data.userId) &&
@@ -102,9 +107,15 @@ service cloud.firestore {
         data.timeSlot is string && data.timeSlot.size() >= 3 && data.timeSlot.size() <= 32 &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
         data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
-        data.customerPhone is string && data.customerPhone.size() >= 5 && data.customerPhone.size() <= 32 &&
+        data.customerPhone is string && data.customerPhone.size() <= 32 &&
         (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
         data.status in ['confirmed', 'pending', 'cancelled'] &&
+        (!('paymentStatus' in data) || data.paymentStatus in ['paid', 'pending', 'failed']) &&
+        (!('paymentAmount' in data) || (data.paymentAmount is number && data.paymentAmount >= 0 && data.paymentAmount <= 5000)) &&
+        (!('paymentMethod' in data) || (data.paymentMethod is string && data.paymentMethod.size() <= 40)) &&
+        (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 128)) &&
+        (!('nonRefundableAcknowledged' in data) || data.nonRefundableAcknowledged is bool) &&
+        (!('paidAt' in data) || (data.paidAt is string && data.paidAt.size() <= 40)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -140,7 +151,12 @@ service cloud.firestore {
 
     function isValidPrivilegedCardLore(data, cardId) {
       return data.keys().hasAll(['cardId', 'cardName', 'completeInfo', 'symbolism', 'ankitaCommentary', 'resembles', 'astrologicalCorrespondence', 'cardBackCipher', 'updatedByUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['cardId', 'cardName', 'completeInfo', 'symbolism', 'ankitaCommentary', 'resembles', 'astrologicalCorrespondence', 'cardBackCipher', 'updatedByUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'cardId', 'cardName', 'completeInfo', 'symbolism', 'ankitaCommentary',
+          'resembles', 'astrologicalCorrespondence', 'cardBackCipher',
+          'customVisualUrl', 'customVisualPrompt', 'customVisualStyle', 'isCustomEntry',
+          'updatedByUid', 'createdAt', 'updatedAt'
+        ]) &&
         isValidId(data.cardId) &&
         data.cardId == cardId &&
         data.cardName is string && data.cardName.size() >= 1 && data.cardName.size() <= 120 &&
@@ -150,6 +166,10 @@ service cloud.firestore {
         data.resembles is string && data.resembles.size() >= 1 && data.resembles.size() <= 2500 &&
         data.astrologicalCorrespondence is string && data.astrologicalCorrespondence.size() >= 1 && data.astrologicalCorrespondence.size() <= 300 &&
         data.cardBackCipher is string && data.cardBackCipher.size() >= 1 && data.cardBackCipher.size() <= 500 &&
+        (!('customVisualUrl' in data) || (data.customVisualUrl is string && data.customVisualUrl.size() <= 500)) &&
+        (!('customVisualPrompt' in data) || (data.customVisualPrompt is string && data.customVisualPrompt.size() <= 1200)) &&
+        (!('customVisualStyle' in data) || (data.customVisualStyle is string && data.customVisualStyle.size() <= 80)) &&
+        (!('isCustomEntry' in data) || data.isCustomEntry is bool) &&
         isValidId(data.updatedByUid) &&
         data.updatedByUid == request.auth.uid &&
         data.createdAt is timestamp &&
@@ -255,7 +275,7 @@ service cloud.firestore {
           exists(/databases/$(database)/documents/users/$(userId));
       }
 
-      // 1b. Appointments Subcollection (Master Gate + Terminal State Lock)
+      // 1b. Appointments Subcollection (Master Gate + Payment Gate + Terminal State Lock)
       match /appointments/{appointmentId} {
         allow get: if isValidId(userId) && isValidId(appointmentId) && isOwner(userId) &&
           exists(/databases/$(database)/documents/users/$(userId));
@@ -264,7 +284,9 @@ service cloud.firestore {
           isOwner(userId) &&
           isValidAppointmentRecord(incoming(), userId, appointmentId) &&
           exists(/databases/$(database)/documents/users/$(userId)) &&
-          incoming().status in ['confirmed', 'pending'] &&
+          incoming().status == 'confirmed' &&
+          incoming().paymentStatus == 'paid' &&
+          incoming().nonRefundableAcknowledged == true &&
           incoming().createdAt == request.time &&
           incoming().updatedAt == request.time;
         allow update: if isValidId(userId) && isValidId(appointmentId) &&
@@ -366,6 +388,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'cardName', 'completeInfo', 'symbolism', 'ankitaCommentary',
           'resembles', 'astrologicalCorrespondence', 'cardBackCipher',
+          'customVisualUrl', 'customVisualPrompt', 'customVisualStyle', 'isCustomEntry',
           'updatedByUid', 'updatedAt'
         ]);
       allow delete: if isValidId(cardId) && isStaffMember();

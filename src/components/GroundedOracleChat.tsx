@@ -55,11 +55,15 @@ export const GroundedOracleChat: React.FC = () => {
         body: JSON.stringify({ query: textToSend }),
       });
 
-      if (!res.ok) {
-        throw new Error(`HTTP Error ${res.status}`);
-      }
+      const data = (await res.json().catch(() => ({}))) as {
+        answer?: string;
+        citations?: ChatMessage['citations'];
+        error?: string;
+      };
 
-      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP Error ${res.status}`);
+      }
 
       const botMsg: ChatMessage = {
         id: `bot_${Date.now()}`,
@@ -70,9 +74,13 @@ export const GroundedOracleChat: React.FC = () => {
       };
 
       setMessages((prev) => [...prev, botMsg]);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error querying search oracle:', err);
-      setErrorMessage('Unable to complete Google Search query. Please try again.');
+      setErrorMessage(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Unable to complete Google Search query. Please try again.'
+      );
     } finally {
       setIsLoading(false);
     }

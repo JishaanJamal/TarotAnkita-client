@@ -19,7 +19,7 @@
         "email": {
           "type": "string",
           "format": "email",
-          "minLength": 3,
+          "minLength": 0,
           "maxLength": 160
         },
         "selectedThemeId": {
@@ -208,7 +208,7 @@
         },
         "customerPhone": {
           "type": "string",
-          "minLength": 5,
+          "minLength": 0,
           "maxLength": 32
         },
         "notes": {
@@ -222,6 +222,32 @@
             "pending",
             "cancelled"
           ]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": [
+            "paid",
+            "pending",
+            "failed"
+          ]
+        },
+        "paymentAmount": {
+          "type": "number"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "paymentReference": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "nonRefundableAcknowledged": {
+          "type": "boolean"
+        },
+        "paidAt": {
+          "type": "string",
+          "maxLength": 40
         },
         "createdAt": {
           "type": "string",
@@ -410,6 +436,21 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 500
+        },
+        "customVisualUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "customVisualPrompt": {
+          "type": "string",
+          "maxLength": 1200
+        },
+        "customVisualStyle": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "isCustomEntry": {
+          "type": "boolean"
         },
         "updatedByUid": {
           "type": "string",

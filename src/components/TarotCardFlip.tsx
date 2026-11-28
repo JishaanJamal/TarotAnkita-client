@@ -29,11 +29,11 @@ export const TarotCardFlip: React.FC<TarotCardFlipProps> = ({
     <div className={`relative w-full h-full perspective-1000 ${className}`}>
       <div
         className={`relative w-full h-full preserve-3d ${
-          shouldReduceMotion ? 'transition-none' : 'transition-transform duration-500 ease-out'
-        } ${isFaceDown ? 'rotate-y-180' : ''}`}
+          shouldReduceMotion ? 'transition-none' : 'tarot-flip-transition'
+        } ${isFaceDown ? 'rotate-y-180' : 'rotate-y-0'}`}
       >
         {/* Front Face (0deg) */}
-        <div className="absolute inset-0 w-full h-full backface-hidden rounded-[inherit] overflow-hidden bg-stone-950">
+        <div className="absolute inset-0 w-full h-full backface-hidden rotate-y-0 rounded-[inherit] overflow-hidden bg-stone-950">
           <TarotCardArtwork
             src={card.image}
             alt={card.name}
