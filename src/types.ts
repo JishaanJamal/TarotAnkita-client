@@ -245,4 +245,27 @@ export interface StaffGrant {
   active: boolean;
 }
 
+export interface JournalPromptSuggestion {
+  id: string;
+  focusLabel: string;
+  title: string;
+  question: string;
+  emotionalCue: string;
+  cardId?: string;
+  cardName?: string;
+  isReversed?: boolean;
+  source?: 'curated' | 'ai';
+}
 
+export interface JournalEntry {
+  id: string;
+  dateKey: string;
+  promptId?: string;
+  promptTitle: string;
+  promptQuestion: string;
+  responseText: string;
+  emotion?: string;
+  cardIds: string[];
+  cardNames: string[];
+  updatedAt: string;
+}

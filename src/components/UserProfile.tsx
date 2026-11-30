@@ -26,6 +26,7 @@ import {
   Lock,
   Mail,
   Heart,
+  BookOpen,
 } from 'lucide-react';
 import {
   auth,
@@ -40,22 +41,29 @@ import {
   sendPasswordResetEmail,
 } from '../firebase';
 import {
+  DailyCardDraw,
+  JournalEntry,
   READING_MOODS,
   ReadingHistoryEntry,
   ReadingHistoryInsights,
   StaffRoleType,
+  TarotCard,
   UiThemeMode,
   User,
 } from '../types';
 import { CARD_BACK_THEMES } from '../data/cardBackThemes';
 import { TarotCardArtwork } from './TarotCardArtwork';
 import { SocialShare } from './SocialShare';
+import { ReadingAudioDownloadButton } from './ReadingAudioDownloadButton';
 import { MoodDistributionChart } from './MoodDistributionChart';
+import { EmotionalArcChart } from './EmotionalArcChart';
 import {
   ReadingAnalyticsDashboard,
   TarotSuitCategory,
   resolveCardSuitCategory,
 } from './ReadingAnalyticsDashboard';
+import { DailyJournalingTab } from './DailyJournalingTab';
+import { collectTodaysCardsContext } from '../utils/journalPrompts';
 import { ReadingTagsEditor } from './ReadingTagsEditor';
 import { formatTagLabel, normalizeReadingTags } from '../utils/readingTags';
 
@@ -63,6 +71,11 @@ interface UserProfileProps {
   user: User | null;
   staffRole: StaffRoleType | null;
   readingHistory: ReadingHistoryEntry[];
+  dailyDraw?: DailyCardDraw | null;
+  dailyCard?: TarotCard | null;
+  journalEntries: JournalEntry[];
+  onSaveJournalEntry: (entry: JournalEntry) => void;
+  onDeleteJournalEntry: (entryId: string) => void;
   selectedThemeId: string;
   onSelectTheme: (themeId: string) => void;
   uiTheme: UiThemeMode;
@@ -81,6 +94,11 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   user,
   staffRole,
   readingHistory,
+  dailyDraw,
+  dailyCard,
+  journalEntries,
+  onSaveJournalEntry,
+  onDeleteJournalEntry,
   selectedThemeId,
   onSelectTheme,
   uiTheme,
@@ -94,6 +112,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   onPasswordLinked,
   onLogout,
 }) => {
+  const [profileTab, setProfileTab] = useState<'overview' | 'journaling'>('overview');
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'mood-asc' | 'mood-desc'>('newest');
   const [filterType, setFilterType] = useState<'all' | 'spreads' | 'daily'>('all');
   const [selectedMoodFilter, setSelectedMoodFilter] = useState<string | null>(null);
@@ -328,6 +347,10 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   const verifiedUserId = user?.isLoggedIn && user?.emailVerified ? user.id : undefined;
   const totalSpreadReadings = readingHistory.filter((r) => r.spreadType !== 'daily').length;
   const totalDailyDraws = readingHistory.filter((r) => r.spreadType === 'daily').length;
+  const { todaysCards } = useMemo(
+    () => collectTodaysCardsContext(readingHistory, dailyDraw, dailyCard),
+    [readingHistory, dailyDraw, dailyCard]
+  );
 
   const formatTimestamp = (iso: string) => {
     const date = new Date(iso);
@@ -611,6 +634,58 @@ export const UserProfile: React.FC<UserProfileProps> = ({
         )}
       </section>
 
+      {/* Profile Sub-Navigation Tabs */}
+      <div
+        role="tablist"
+        aria-label="User profile sections"
+        className="inline-flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/15 dark:border-amber-500/25 shadow-sm dark:shadow-none"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={profileTab === 'overview'}
+          onClick={() => setProfileTab('overview')}
+          className={`px-4 py-2 rounded-xl text-xs font-mono flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+            profileTab === 'overview'
+              ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-semibold'
+              : 'text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-100 hover:bg-[#f4efe4] dark:hover:bg-stone-800'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          <span>Overview & History</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={profileTab === 'journaling'}
+          onClick={() => setProfileTab('journaling')}
+          className={`px-4 py-2 rounded-xl text-xs font-mono flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+            profileTab === 'journaling'
+              ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-semibold'
+              : 'text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-100 hover:bg-[#f4efe4] dark:hover:bg-stone-800'
+          }`}
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          <span>
+            Journaling
+            {todaysCards.length > 0 ? ` (${todaysCards.length} today)` : ''}
+          </span>
+        </button>
+      </div>
+
+      {profileTab === 'journaling' ? (
+        <DailyJournalingTab
+          readingHistory={readingHistory}
+          dailyDraw={dailyDraw}
+          dailyCard={dailyCard}
+          journalEntries={journalEntries}
+          onSaveJournalEntry={onSaveJournalEntry}
+          onDeleteJournalEntry={onDeleteJournalEntry}
+          onNavigateTab={onNavigateTab}
+        />
+      ) : (
+        <>
       {/* Account Security & Real-Time Password Management */}
       {user?.isLoggedIn && (
         <section
@@ -747,6 +822,15 @@ export const UserProfile: React.FC<UserProfileProps> = ({
 
       {/* D3 Mood Distribution Visualization */}
       <MoodDistributionChart
+        readingHistory={readingHistory}
+        uiTheme={uiTheme}
+        selectedMoodFilter={selectedMoodFilter}
+        onSelectMoodFilter={setSelectedMoodFilter}
+        onNavigateReading={() => onNavigateTab('reading')}
+      />
+
+      {/* Recharts Reading Frequency vs. Emotional Moods Arc Over Time */}
+      <EmotionalArcChart
         readingHistory={readingHistory}
         uiTheme={uiTheme}
         selectedMoodFilter={selectedMoodFilter}
@@ -1476,7 +1560,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               return (
                 <article
                   key={entry.id}
-                  className="rounded-2xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 overflow-hidden transition-colors shadow-sm dark:shadow-none"
+                  className="rounded-2xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 transition-colors shadow-sm dark:shadow-none"
                 >
                   {/* Entry Header Row */}
                   <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -1577,6 +1661,11 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                         variant="row"
                       />
 
+                      <ReadingAudioDownloadButton
+                        entry={entry}
+                        variant="row"
+                      />
+
                       <button
                         type="button"
                         onClick={() => handleCopyEntry(entry)}
@@ -1618,7 +1707,11 @@ export const UserProfile: React.FC<UserProfileProps> = ({
 
                   {/* Inline Tag Editor Panel */}
                   {isEditingTags && (
-                    <div className="px-5 sm:px-6 pb-5 border-t border-amber-800/10 dark:border-amber-500/15 pt-4 bg-[#f4efe4]/45 dark:bg-stone-950/35">
+                    <div
+                      className={`px-5 sm:px-6 pb-5 border-t border-amber-800/10 dark:border-amber-500/15 pt-4 bg-[#f4efe4]/45 dark:bg-stone-950/35 ${
+                        !isExpanded ? 'rounded-b-2xl' : ''
+                      }`}
+                    >
                       <ReadingTagsEditor
                         tags={entryTags}
                         onChangeTags={(nextTags) => onUpdateReadingTags(entry.id, nextTags)}
@@ -1629,7 +1722,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
 
                   {/* Expanded Details */}
                   {isExpanded && (
-                    <div className="px-5 sm:px-6 pb-6 pt-5 border-t border-amber-800/15 dark:border-amber-500/15 space-y-6 bg-[#f4efe4]/60 dark:bg-stone-950/50 animate-fadeIn">
+                    <div className="px-5 sm:px-6 pb-6 pt-5 border-t border-amber-800/15 dark:border-amber-500/15 space-y-6 bg-[#f4efe4]/60 dark:bg-stone-950/50 rounded-b-2xl animate-fadeIn">
                       {/* Cards Strip */}
                       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
                         {entry.drawnCards.map((c, idx) => (
@@ -1707,6 +1800,11 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                         </div>
                       )}
 
+                      <ReadingAudioDownloadButton
+                        entry={entry}
+                        variant="panel"
+                      />
+
                       <SocialShare
                         entry={entry}
                         verifiedUserId={verifiedUserId}
@@ -1720,6 +1818,8 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 };

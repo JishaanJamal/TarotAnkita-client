@@ -13,6 +13,10 @@ import {
   ShieldCheck,
   Layers,
   RotateCw,
+  Scale,
+  ArrowLeftRight,
+  Check,
+  Plus,
 } from 'lucide-react';
 import { TAROT_CARDS } from '../data/tarotCards';
 import {
@@ -23,6 +27,8 @@ import {
   PrivilegedCardLore,
 } from '../types';
 import { TarotCardFlip } from './TarotCardFlip';
+import { CardComparisonModal } from './CardComparisonModal';
+import { SUGGESTED_COMPARE_PAIRS } from '../utils/cardComparison';
 import { isSafeExternalUrl } from '../utils/tarotStorage';
 
 interface CardLibraryProps {
@@ -56,7 +62,45 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
   const [webSources, setWebSources] = useState<SearchCitation[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
 
+  // Side-by-side card comparison state
+  const [isCompareMode, setIsCompareMode] = useState<boolean>(false);
+  const [compareCards, setCompareCards] = useState<TarotCard[]>([]);
+  const [isCompareModalOpen, setIsCompareModalOpen] = useState<boolean>(false);
+
   const isStaff = staffRole === 'owner' || staffRole === 'admin';
+
+  const handleToggleCompareCard = (card: TarotCard) => {
+    setCompareCards((prev) => {
+      const exists = prev.some((c) => c.id === card.id);
+      if (exists) {
+        return prev.filter((c) => c.id !== card.id);
+      }
+      if (prev.length >= 2) {
+        return [prev[0], card];
+      }
+      return [...prev, card];
+    });
+    setIsCompareMode(true);
+  };
+
+  const handleStartCompareFromModal = (card: TarotCard) => {
+    setActiveCardModal(null);
+    setIsCompareMode(true);
+    setCompareCards((prev) => {
+      const alreadyIn = prev.some((c) => c.id === card.id);
+      if (alreadyIn) {
+        if (prev.length === 2) {
+          setIsCompareModalOpen(true);
+        }
+        return prev;
+      }
+      if (prev.length === 1) {
+        setIsCompareModalOpen(true);
+        return [prev[0], card];
+      }
+      return [card];
+    });
+  };
 
   useEffect(() => {
     if (!activeCardModal) return;
@@ -179,7 +223,33 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
           ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+          <button
+            type="button"
+            onClick={() => {
+              if (compareCards.length === 2) {
+                setIsCompareModalOpen(true);
+              } else {
+                setIsCompareMode((prev) => !prev);
+              }
+            }}
+            aria-pressed={isCompareMode || compareCards.length > 0}
+            className={`px-3.5 py-2 rounded-full text-xs font-mono border flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+              isCompareMode || compareCards.length > 0
+                ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 border-amber-700 dark:border-amber-400 font-semibold'
+                : 'bg-[#f4efe4] dark:bg-stone-950 text-amber-900 dark:text-amber-200 border-amber-800/20 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-stone-800'
+            }`}
+          >
+            <Scale className="w-3.5 h-3.5" />
+            <span className="tabular-nums">
+              {compareCards.length === 2
+                ? 'Compare (2/2)'
+                : compareCards.length === 1
+                ? 'Compare (1/2)'
+                : 'Compare Cards'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -187,7 +257,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
               setFlippedCardIds({});
             }}
             aria-pressed={showAllBacks}
-            className={`px-4 py-2 rounded-full text-xs font-mono border flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+            className={`px-3.5 py-2 rounded-full text-xs font-mono border flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
               showAllBacks
                 ? 'bg-amber-500 text-stone-950 border-amber-400 font-semibold'
                 : 'bg-[#f4efe4] dark:bg-stone-950 text-amber-900 dark:text-amber-200 border-amber-800/20 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-stone-800'
@@ -197,7 +267,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
             <span>{showAllBacks ? 'Show Card Faces' : 'Flip All to Backs'}</span>
           </button>
 
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-56">
             <Search className="w-4 h-4 text-amber-700 dark:text-amber-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -220,16 +290,215 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
         </div>
       </div>
 
+      {/* Side-by-Side Comparison Dock */}
+      {(isCompareMode || compareCards.length > 0) && (
+        <section
+          aria-label="Side-by-side card comparison tray"
+          className="rounded-2xl bg-white/95 dark:bg-stone-900/90 border border-amber-700/25 dark:border-amber-500/35 p-4 sm:p-5 space-y-4 shadow-md dark:shadow-none"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 font-semibold">
+                <Scale className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span>Side-by-Side Card Comparison</span>
+              </div>
+              <p className="text-xs text-stone-600 dark:text-stone-300 font-light">
+                Select any two cards from the deck below (or choose from the quick pickers) to contrast their meanings, elements, and nuances.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {compareCards.length === 2 && (
+                <button
+                  type="button"
+                  onClick={() => setCompareCards((prev) => [prev[1], prev[0]])}
+                  className="px-3 py-2 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 text-xs font-mono flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                  <span>Swap</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={compareCards.length < 2}
+                onClick={() => setIsCompareModalOpen(true)}
+                className="px-4 py-2 rounded-lg bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-mono font-semibold text-xs hover:brightness-110 flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <Scale className="w-3.5 h-3.5" />
+                <span>Compare Side-by-Side</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCompareCards([]);
+                  setIsCompareMode(false);
+                }}
+                aria-label="Close comparison tray"
+                className="px-3 py-2 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-200 text-xs font-mono whitespace-nowrap shrink-0"
+              >
+                Clear
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {[0, 1].map((slotIndex) => {
+              const slotCard = compareCards[slotIndex];
+              const otherCard = compareCards[slotIndex === 0 ? 1 : 0];
+              const slotName = slotIndex === 0 ? 'Card A' : 'Card B';
+
+              return (
+                <div
+                  key={slotIndex}
+                  className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
+                    slotCard
+                      ? 'bg-[#faf7f0] dark:bg-stone-950 border-amber-700/35 dark:border-amber-500/40'
+                      : 'bg-[#f4efe4]/50 dark:bg-stone-950/50 border-dashed border-amber-800/25 dark:border-amber-500/25'
+                  }`}
+                >
+                  {slotCard ? (
+                    <>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={slotCard.image}
+                          alt={slotCard.name}
+                          className="w-10 h-16 object-cover rounded-lg border border-amber-700/30 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-mono uppercase tracking-widest text-amber-700 dark:text-amber-400 block">
+                            {slotName}
+                          </span>
+                          <p className="font-serif text-sm font-medium text-stone-900 dark:text-amber-100 truncate">
+                            {slotCard.name}
+                          </p>
+                          <p className="text-[11px] font-mono text-stone-600 dark:text-stone-400 truncate">
+                            {slotCard.keywords.slice(0, 2).join(' · ')}
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCompareCards((prev) => prev.filter((c) => c.id !== slotCard.id))
+                        }
+                        aria-label={`Remove ${slotCard.name} from ${slotName}`}
+                        className="p-1.5 rounded-lg text-stone-500 dark:text-stone-400 hover:text-rose-700 dark:hover:text-rose-300 hover:bg-white dark:hover:bg-stone-900 shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 w-full">
+                      <span className="text-xs font-mono text-stone-600 dark:text-stone-400">
+                        {slotName}: Pick a card tile or select
+                      </span>
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const picked = TAROT_CARDS.find((c) => c.id === e.target.value);
+                          if (!picked) return;
+                          setCompareCards((prev) =>
+                            slotIndex === 0 ? [picked, ...prev].slice(0, 2) : [...prev, picked].slice(0, 2)
+                          );
+                        }}
+                        aria-label={`Quick pick ${slotName}`}
+                        className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-stone-800 dark:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                      >
+                        <option value="">Choose a card...</option>
+                        {TAROT_CARDS.filter((c) => c.id !== otherCard?.id).map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {compareCards.length === 0 && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="text-[11px] font-mono text-stone-600 dark:text-stone-400">
+                Classic pairs:
+              </span>
+              {SUGGESTED_COMPARE_PAIRS.map((pair) => {
+                const a = TAROT_CARDS.find((c) => c.id === pair.cardAId);
+                const b = TAROT_CARDS.find((c) => c.id === pair.cardBId);
+                if (!a || !b) return null;
+                return (
+                  <button
+                    key={pair.label}
+                    type="button"
+                    title={pair.why}
+                    onClick={() => {
+                      setCompareCards([a, b]);
+                      setIsCompareModalOpen(true);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-600 dark:hover:border-amber-400 text-[11px] font-mono text-amber-900 dark:text-amber-200 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {pair.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Cards Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-5">
         {filteredCards.map((card) => {
           const isFaceDown =
             flippedCardIds[card.id] !== undefined ? flippedCardIds[card.id] : showAllBacks;
+          const compareIdx = compareCards.findIndex((c) => c.id === card.id);
+          const isSelectedForCompare = compareIdx !== -1;
+
           return (
             <div
               key={card.id}
-              className="group relative text-left rounded-2xl bg-white dark:bg-stone-900 border border-amber-800/15 dark:border-amber-500/20 hover:border-amber-600 dark:hover:border-amber-400 transition-all duration-300 hover:-translate-y-1 shadow-md hover:shadow-amber-500/15 dark:shadow-lg dark:hover:shadow-amber-500/10 flex flex-col justify-between"
+              className={`group relative text-left rounded-2xl bg-white dark:bg-stone-900 border transition-all duration-300 hover:-translate-y-1 shadow-md flex flex-col justify-between ${
+                isSelectedForCompare
+                  ? 'border-amber-600 dark:border-amber-400 ring-2 ring-amber-500/35 shadow-amber-500/20'
+                  : 'border-amber-800/15 dark:border-amber-500/20 hover:border-amber-600 dark:hover:border-amber-400 hover:shadow-amber-500/15 dark:shadow-lg dark:hover:shadow-amber-500/10'
+              }`}
             >
+              <button
+                type="button"
+                onClick={() => handleToggleCompareCard(card)}
+                aria-pressed={isSelectedForCompare}
+                aria-label={
+                  isSelectedForCompare
+                    ? `Remove ${card.name} from comparison`
+                    : `Select ${card.name} for side-by-side comparison`
+                }
+                title={
+                  isSelectedForCompare
+                    ? `Selected as Card ${compareIdx === 0 ? 'A' : 'B'} — click to remove`
+                    : 'Compare this card'
+                }
+                className={`absolute top-2.5 left-2.5 z-20 px-2 py-1 rounded-full border text-[10px] font-mono font-semibold flex items-center gap-1 transition-colors shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  isSelectedForCompare
+                    ? 'bg-amber-500 text-stone-950 border-amber-300'
+                    : 'bg-stone-950/80 text-amber-200 border-amber-400/45 hover:bg-amber-500 hover:text-stone-950 opacity-95 sm:opacity-85 sm:group-hover:opacity-100'
+                }`}
+              >
+                {isSelectedForCompare ? (
+                  <>
+                    <Check className="w-3 h-3" />
+                    <span>{compareIdx === 0 ? 'A' : 'B'}</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="w-3 h-3" />
+                    <span>Compare</span>
+                  </>
+                )}
+              </button>
+
               <button
                 type="button"
                 onClick={() =>
@@ -248,6 +517,10 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  if (isCompareMode && compareCards.length < 2) {
+                    handleToggleCompareCard(card);
+                    return;
+                  }
                   setActiveCardModal(card);
                   setIsCardFlippedToBack(isFaceDown);
                   setIsReversedPreview(false);
@@ -368,6 +641,19 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
                   >
                     <RotateCw className="w-3 h-3" />
                     <span>{isReversedPreview ? 'Reversed (180°)' : 'Upright'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleStartCompareFromModal(activeCardModal)}
+                    className="px-3 py-1.5 rounded-full bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/35 text-[11px] font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-stone-800 flex items-center gap-1.5"
+                  >
+                    <Scale className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+                    <span>
+                      {compareCards.length === 1 && compareCards[0].id !== activeCardModal.id
+                        ? `Compare with ${compareCards[0].name}`
+                        : 'Compare with Another Card'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -549,6 +835,29 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Side-by-Side Comparison Modal */}
+      {isCompareModalOpen && compareCards.length === 2 && (
+        <CardComparisonModal
+          cardA={compareCards[0]}
+          cardB={compareCards[1]}
+          cardBackImage={cardBackImage}
+          selectedThemeId={selectedThemeId}
+          isStaff={isStaff}
+          staffRole={staffRole}
+          cardLoreMap={cardLoreMap}
+          onSelectCardA={(next) =>
+            setCompareCards((prev) => [next, prev[1] || next])
+          }
+          onSelectCardB={(next) =>
+            setCompareCards((prev) => [prev[0] || next, next])
+          }
+          onSwapCards={() =>
+            setCompareCards((prev) => (prev.length === 2 ? [prev[1], prev[0]] : prev))
+          }
+          onClose={() => setIsCompareModalOpen(false)}
+        />
       )}
     </div>
   );

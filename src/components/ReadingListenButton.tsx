@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pause, Play, Square, Volume2 } from 'lucide-react';
 import { ReadingResponse } from '../types';
+import {
+  pickPreferredVoice,
+  sanitizeForSpeech,
+  splitIntoSpeechChunks,
+} from '../utils/readingSpeech';
 
 type PlaybackState = 'idle' | 'speaking' | 'paused';
 
@@ -9,73 +14,6 @@ interface ReadingListenButtonProps {
   spreadName: string;
   readingResponse: ReadingResponse;
 }
-
-const sanitizeForSpeech = (raw: string): string =>
-  raw
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/[*_`~#>✦•]+/g, ' ')
-    .replace(/\[(.*?)\]\(.*?\)/g, '$1')
-    .replace(/\s*\n+\s*/g, '. ')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
-
-const splitIntoSpeechChunks = (text: string, maxLength = 210): string[] => {
-  if (!text) return [];
-  const sentences = text.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) ?? [text];
-  const chunks: string[] = [];
-  let current = '';
-
-  for (const rawSentence of sentences) {
-    const sentence = rawSentence.trim();
-    if (!sentence) continue;
-
-    if (sentence.length > maxLength) {
-      if (current) {
-        chunks.push(current.trim());
-        current = '';
-      }
-      const words = sentence.split(/\s+/);
-      let piece = '';
-      for (const word of words) {
-        if ((piece + ' ' + word).trim().length > maxLength && piece) {
-          chunks.push(piece.trim());
-          piece = word;
-        } else {
-          piece = (piece + ' ' + word).trim();
-        }
-      }
-      if (piece) chunks.push(piece.trim());
-      continue;
-    }
-
-    if ((current + ' ' + sentence).trim().length > maxLength && current) {
-      chunks.push(current.trim());
-      current = sentence;
-    } else {
-      current = (current + ' ' + sentence).trim();
-    }
-  }
-
-  if (current.trim()) {
-    chunks.push(current.trim());
-  }
-
-  return chunks;
-};
-
-const pickPreferredVoice = (voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null => {
-  if (!voices.length) return null;
-  const englishVoices = voices.filter((v) => v.lang.toLowerCase().startsWith('en'));
-  const pool = englishVoices.length > 0 ? englishVoices : voices;
-
-  const preferredKeywords = ['natural', 'aria', 'samantha', 'daniel', 'karen', 'rishi', 'veena', 'google'];
-  for (const keyword of preferredKeywords) {
-    const match = pool.find((v) => v.name.toLowerCase().includes(keyword));
-    if (match) return match;
-  }
-
-  return pool.find((v) => v.default) || pool[0];
-};
 
 export const ReadingListenButton: React.FC<ReadingListenButtonProps> = ({
   readingKey,

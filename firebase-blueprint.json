@@ -641,6 +641,87 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Private daily reflective tarot journal entry written in response to cards drawn that day.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "dateKey": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 20
+        },
+        "promptId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "promptTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "promptQuestion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "responseText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8000
+        },
+        "emotion": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "cardIds": {
+          "type": "array",
+          "description": "Up to 10 card IDs drawn on that day."
+        },
+        "cardNames": {
+          "type": "array",
+          "description": "Up to 10 card display names associated with the reflection."
+        },
+        "updatedAtIso": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "dateKey",
+        "promptTitle",
+        "promptQuestion",
+        "responseText",
+        "cardIds",
+        "cardNames",
+        "updatedAtIso",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -661,6 +742,12 @@
         "$ref": "#/entities/AppointmentRecord"
       },
       "description": "Private 1-on-1 reading appointments booked by the user."
+    },
+    "/users/{userId}/journal_entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/JournalEntry"
+      },
+      "description": "Private daily reflective journal entries tied to cards drawn by the user."
     },
     "/staff_grants/{grantId}": {
       "schema": {

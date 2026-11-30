@@ -3,6 +3,7 @@ import {
   Appointment,
   CartItem,
   DailyCardDraw,
+  JournalEntry,
   ReadingHistoryEntry,
   TarotCard,
   UiThemeMode,
@@ -189,6 +190,29 @@ export function loadReadingHistory(userId?: string): ReadingHistoryEntry[] {
 
 export function saveReadingHistory(userId: string | undefined, entries: ReadingHistoryEntry[]): void {
   const key = `${READING_HISTORY_STORAGE_PREFIX}${userId || 'guest'}`;
+  try {
+    localStorage.setItem(key, JSON.stringify(entries));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+const JOURNAL_ENTRIES_STORAGE_PREFIX = 'ankita_journal_entries_v1_';
+
+export function loadJournalEntries(userId?: string): JournalEntry[] {
+  const key = `${JOURNAL_ENTRIES_STORAGE_PREFIX}${userId || 'guest'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveJournalEntries(userId: string | undefined, entries: JournalEntry[]): void {
+  const key = `${JOURNAL_ENTRIES_STORAGE_PREFIX}${userId || 'guest'}`;
   try {
     localStorage.setItem(key, JSON.stringify(entries));
   } catch {

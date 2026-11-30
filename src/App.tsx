@@ -43,11 +43,14 @@ import {
   StaffGrant,
   UiThemeMode,
   AuthProviderKind,
+  JournalEntry,
 } from './types';
 import {
   getOrCreateDailyCard,
   loadReadingHistory,
   saveReadingHistory,
+  loadJournalEntries,
+  saveJournalEntries,
   loadPersistedCart,
   savePersistedCart,
   loadAppointments,
@@ -61,16 +64,19 @@ import {
 import {
   claimOwnerAccessWithGrant,
   deletePrivilegedCardLore,
+  deleteUserJournalEntry,
   deleteUserReading,
   loadAndSyncPrivilegedVault,
   loadOwnerGrant,
   loadSharedReading,
   loadUserAppointments,
+  loadUserJournalEntries,
   loadUserReadings,
   resolveVerifiedStaffRole,
   saveOwnerGrant,
   savePrivilegedCardLore,
   saveUserAppointment,
+  saveUserJournalEntry,
   saveUserReading,
   syncUserProfile,
   updateUserReadingSynthesis,
@@ -107,6 +113,7 @@ export default function App() {
   const [dailyDraw, setDailyDraw] = useState<DailyCardDraw | null>(null);
   const [dailyCard, setDailyCard] = useState<TarotCard | null>(null);
   const [readingHistory, setReadingHistory] = useState<ReadingHistoryEntry[]>([]);
+  const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [selectedThemeId, setSelectedThemeId] = useState<string>(() => loadCardBackTheme('guest'));
   const [uiTheme, setUiTheme] = useState<UiThemeMode>(() => loadUiTheme('guest'));
@@ -274,9 +281,10 @@ export default function App() {
 
       if (uid) {
         try {
-          const [cloudReadings, cloudAppts] = await Promise.all([
+          const [cloudReadings, cloudAppts, cloudJournals] = await Promise.all([
             loadUserReadings(uid),
             loadUserAppointments(uid),
+            loadUserJournalEntries(uid),
           ]);
 
           const dailyEntryId = `daily_${draw.date}`;
@@ -308,7 +316,10 @@ export default function App() {
             setReadingHistory(cloudReadings);
           }
 
-          if (!cancelled) setAppointments(cloudAppts);
+          if (!cancelled) {
+            setAppointments(cloudAppts);
+            setJournalEntries(cloudJournals);
+          }
         } catch (err) {
           console.error('Error loading Firestore user history:', err);
         }
@@ -344,7 +355,10 @@ export default function App() {
           setReadingHistory(existingHistory);
         }
 
-        if (!cancelled) setAppointments(loadAppointments(localKey));
+        if (!cancelled) {
+          setAppointments(loadAppointments(localKey));
+          setJournalEntries(loadJournalEntries(localKey));
+        }
       }
     };
 
@@ -627,6 +641,41 @@ export default function App() {
     [firebaseUser, localBucketKey]
   );
 
+  const handleSaveJournalEntry = useCallback(
+    (entry: JournalEntry) => {
+      setJournalEntries((prev) => {
+        const exists = prev.some((item) => item.id === entry.id);
+        const updated = exists
+          ? prev.map((item) => (item.id === entry.id ? entry : item))
+          : [entry, ...prev];
+        if (!firebaseUser?.uid) {
+          saveJournalEntries(localBucketKey, updated);
+        }
+        return updated;
+      });
+      if (firebaseUser?.uid) {
+        void saveUserJournalEntry(firebaseUser.uid, entry);
+      }
+    },
+    [firebaseUser, localBucketKey]
+  );
+
+  const handleDeleteJournalEntry = useCallback(
+    (entryId: string) => {
+      setJournalEntries((prev) => {
+        const updated = prev.filter((item) => item.id !== entryId);
+        if (!firebaseUser?.uid) {
+          saveJournalEntries(localBucketKey, updated);
+        }
+        return updated;
+      });
+      if (firebaseUser?.uid) {
+        void deleteUserJournalEntry(firebaseUser.uid, entryId);
+      }
+    },
+    [firebaseUser, localBucketKey]
+  );
+
   const handleSelectTheme = useCallback(
     (themeId: string) => {
       setSelectedThemeId(themeId);
@@ -834,6 +883,11 @@ export default function App() {
                 user={user}
                 staffRole={staffRole}
                 readingHistory={readingHistory}
+                dailyDraw={dailyDraw}
+                dailyCard={dailyCard}
+                journalEntries={journalEntries}
+                onSaveJournalEntry={handleSaveJournalEntry}
+                onDeleteJournalEntry={handleDeleteJournalEntry}
                 selectedThemeId={selectedThemeId}
                 uiTheme={uiTheme}
                 onSelectTheme={handleSelectTheme}

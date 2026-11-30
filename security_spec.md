@@ -10,6 +10,7 @@
 7. **Strict Shape & Size Bounds**: Every string has `.size()` bounds matching `firebase-blueprint.json`; IDs match `^[a-zA-Z0-9_\-]+$`; creates enforce `keys().hasAll(...) && keys().hasOnly(...)`; updates enforce `affectedKeys().hasOnly(...)`.
 8. **Shared Reading Permalink Isolation**: `/shared_readings/{shareId}` contains zero PII (no email, phone, or displayName), forbids `list` queries (`allow list: if false`), permits `get` only by exact valid ID, and allows `create`/`update`/`delete` solely by the verified owner matching `ownerUid == request.auth.uid`.
 9. **Staff-Only Lore Visual Generation & URL Storage**: Generating visual interpretations for custom card lore entries (`/api/staff/generate-lore-visual`) strictly requires verified Owner or Admin Firebase ID token authentication; Firestore `/privileged_card_lore/{cardId}` stores only bounded URL/metadata strings (`customVisualUrl` <= 500 chars, `customVisualPrompt` <= 1200 chars, `customVisualStyle` <= 80 chars, `isCustomEntry` bool) and never raw media payloads.
+10. **Reflective Journal Entry Privacy**: `/users/{userId}/journal_entries/{entryId}` is strictly scoped to `request.auth.uid == userId` with Master Gate parent `/users/{userId}` verification, immutable `id`/`userId`/`dateKey`/`createdAt`, bounded arrays (`cardIds` & `cardNames` <= 10), and bounded response text (<= 8000 chars).
 
 ## 2. Adversarial "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Unauthenticated read of `/privileged_card_lore/0-the-fool`**: `auth = null` -> DENIED.

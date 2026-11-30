@@ -15,6 +15,7 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Appointment,
+  JournalEntry,
   PrivilegedCardLore,
   ReadingHistoryEntry,
   ReadingPattern,
@@ -766,3 +767,81 @@ export async function loadSharedReading(shareId: string): Promise<ReadingHistory
   }
 }
 
+export async function loadUserJournalEntries(uid: string): Promise<JournalEntry[]> {
+  const path = `users/${uid}/journal_entries`;
+  try {
+    const q = query(collection(db, path), orderBy('updatedAtIso', 'desc'));
+    const snap = await getDocs(q);
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      return {
+        id: String(d.id || docSnap.id),
+        dateKey: String(d.dateKey || ''),
+        promptId: typeof d.promptId === 'string' && d.promptId ? d.promptId : undefined,
+        promptTitle: String(d.promptTitle || 'Daily Reflection'),
+        promptQuestion: String(d.promptQuestion || ''),
+        responseText: String(d.responseText || ''),
+        emotion: typeof d.emotion === 'string' && d.emotion ? d.emotion : undefined,
+        cardIds: Array.isArray(d.cardIds) ? d.cardIds.map(String) : [],
+        cardNames: Array.isArray(d.cardNames) ? d.cardNames.map(String) : [],
+        updatedAt: String(d.updatedAtIso || new Date().toISOString()),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveUserJournalEntry(uid: string, entry: JournalEntry): Promise<void> {
+  const safeId = entry.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `users/${uid}/journal_entries/${safeId}`;
+  const docRef = doc(db, `users/${uid}/journal_entries`, safeId);
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    const cardIds = entry.cardIds
+      .map((id) => String(id).trim().slice(0, 128))
+      .filter(Boolean)
+      .slice(0, 10);
+    const cardNames = entry.cardNames
+      .map((name) => String(name).trim().slice(0, 120))
+      .filter(Boolean)
+      .slice(0, 10);
+
+    const mutableFields: Record<string, unknown> = {
+      promptTitle: entry.promptTitle.trim().slice(0, 160) || 'Daily Reflection',
+      promptQuestion: entry.promptQuestion.trim().slice(0, 600) || 'Reflect on today’s tarot energy.',
+      responseText: entry.responseText.trim().slice(0, 8000),
+      cardIds,
+      cardNames,
+      updatedAtIso: (entry.updatedAt || new Date().toISOString()).slice(0, 40),
+      updatedAt: serverTimestamp(),
+    };
+    if (entry.promptId) mutableFields.promptId = entry.promptId.trim().slice(0, 128);
+    if (entry.emotion) mutableFields.emotion = entry.emotion.trim().slice(0, 60);
+
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, mutableFields);
+    } else {
+      await setDoc(docRef, {
+        id: safeId,
+        userId: uid,
+        dateKey: entry.dateKey.trim().slice(0, 20),
+        ...mutableFields,
+        createdAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteUserJournalEntry(uid: string, entryId: string): Promise<void> {
+  const safeId = entryId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `users/${uid}/journal_entries/${safeId}`;
+  try {
+    await deleteDoc(doc(db, `users/${uid}/journal_entries`, safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

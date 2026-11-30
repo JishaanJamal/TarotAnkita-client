@@ -223,6 +223,35 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidJournalEntry(data, userId, entryId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'dateKey', 'promptTitle', 'promptQuestion',
+          'responseText', 'cardIds', 'cardNames', 'updatedAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'dateKey', 'promptId', 'promptTitle', 'promptQuestion',
+          'responseText', 'emotion', 'cardIds', 'cardNames', 'updatedAtIso', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == entryId &&
+        isValidId(data.userId) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.dateKey is string && data.dateKey.size() >= 8 && data.dateKey.size() <= 20 &&
+        (!('promptId' in data) || (data.promptId is string && data.promptId.size() <= 128)) &&
+        data.promptTitle is string && data.promptTitle.size() >= 1 && data.promptTitle.size() <= 160 &&
+        data.promptQuestion is string && data.promptQuestion.size() >= 1 && data.promptQuestion.size() <= 600 &&
+        data.responseText is string && data.responseText.size() >= 1 && data.responseText.size() <= 8000 &&
+        (!('emotion' in data) || (data.emotion is string && data.emotion.size() <= 60)) &&
+        data.cardIds is list && data.cardIds.size() <= 10 &&
+        (data.cardIds.size() == 0 || (data.cardIds[0] is string && data.cardIds[0].size() <= 128)) &&
+        data.cardNames is list && data.cardNames.size() <= 10 &&
+        (data.cardNames.size() == 0 || (data.cardNames[0] is string && data.cardNames[0].size() <= 120)) &&
+        data.updatedAtIso is string && data.updatedAtIso.size() >= 1 && data.updatedAtIso.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ==================== COLLECTION RULES ====================
 
     // 1. User Profiles (Strict PII Isolation)
@@ -300,6 +329,34 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
         allow delete: if false;
+      }
+
+      // 1c. Daily Reflective Journal Entries Subcollection (Master Gate + Owner Only)
+      match /journal_entries/{entryId} {
+        allow get: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(entryId) &&
+          isOwner(userId) &&
+          isValidJournalEntry(incoming(), userId, entryId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(entryId) &&
+          isOwner(userId) &&
+          isValidJournalEntry(incoming(), userId, entryId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().dateKey == existing().dateKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'promptId', 'promptTitle', 'promptQuestion', 'responseText',
+            'emotion', 'cardIds', 'cardNames', 'updatedAtIso', 'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
       }
     }
 

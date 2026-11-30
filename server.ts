@@ -690,6 +690,392 @@ Return structured JSON matching the schema:
     }
   });
 
+  // API Route for AI-Tailored Daily Reflective Journaling Prompts
+  app.post('/api/journal-prompts', async (req: Request, res: Response) => {
+    try {
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured on the server.',
+        });
+        return;
+      }
+
+      const { cards } = req.body ?? {};
+      if (!Array.isArray(cards) || cards.length === 0 || cards.length > 10) {
+        res.status(400).json({ error: 'At least one card drawn today is required.' });
+        return;
+      }
+
+      const sanitizedCards = cards
+        .slice(0, 8)
+        .map((c: any) => ({
+          cardId: typeof c?.cardId === 'string' ? c.cardId.slice(0, 128).trim() : '',
+          cardName: typeof c?.cardName === 'string' ? c.cardName.slice(0, 100).trim() : '',
+          isReversed: Boolean(c?.isReversed),
+          positionTitle:
+            typeof c?.positionTitle === 'string' ? c.positionTitle.slice(0, 100).trim() : 'Drawn Card',
+          spreadName:
+            typeof c?.spreadName === 'string' ? c.spreadName.slice(0, 120).trim() : 'Tarot Reading',
+          mood: typeof c?.mood === 'string' ? c.mood.slice(0, 60).trim() : '',
+          question: typeof c?.question === 'string' ? c.question.slice(0, 300).trim() : '',
+          keywords: Array.isArray(c?.keywords)
+            ? c.keywords
+                .filter((k: unknown): k is string => typeof k === 'string')
+                .slice(0, 4)
+                .map((k: string) => k.slice(0, 40).trim())
+            : [],
+        }))
+        .filter((c) => Boolean(c.cardName));
+
+      if (sanitizedCards.length === 0) {
+        res.status(400).json({ error: 'Each card entry must include a valid cardName.' });
+        return;
+      }
+
+      const cardsContext = sanitizedCards
+        .map(
+          (c, i) =>
+            `${i + 1}. ${c.cardName} (${c.isReversed ? 'Reversed' : 'Upright'}) — ${c.positionTitle} in ${c.spreadName}${
+              c.keywords.length ? ` [Keywords: ${c.keywords.join(', ')}]` : ''
+            }${c.mood ? ` [Recorded Mood: ${c.mood}]` : ''}${c.question ? ` [Intention: "${c.question}"]` : ''}`
+        )
+        .join('\n');
+
+      const prompt = `Create 3 deeply empathetic, emotionally grounded daily journaling prompts for a seeker who drew these tarot cards today:
+
+${cardsContext}
+
+Requirements:
+- Focus on honest emotional exploration, somatic/heart awareness, relationships, self-compassion, and gentle next steps.
+- Reference the actual cards drawn today (and reversed nuance if applicable).
+- Avoid fatalism, clichés, or diagnostic claims.
+- Keep each prompt question concise (1-2 sentences) and genuinely thought-provoking.
+
+Return structured JSON matching the schema with an array "prompts" of 3 items.`;
+
+      const response = await generateContentWithRetry(ai, {
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            'You are Ankita Swami, a warm, grounded tarot mentor and reflective journaling guide. Craft deeply personal, emotionally safe writing prompts inspired by the tarot archetypes drawn today.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              prompts: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    focusLabel: {
+                      type: Type.STRING,
+                      description: '2-3 word emotional theme label, e.g. Inner Boundaries',
+                    },
+                    title: {
+                      type: Type.STRING,
+                      description: 'Short reflective prompt title.',
+                    },
+                    question: {
+                      type: Type.STRING,
+                      description: '1-2 sentence open-ended reflective writing prompt.',
+                    },
+                    emotionalCue: {
+                      type: Type.STRING,
+                      description: '1 short sentence encouraging gentle emotional exploration.',
+                    },
+                    cardName: {
+                      type: Type.STRING,
+                      description: 'Primary card name this prompt anchors to.',
+                    },
+                  },
+                  required: ['focusLabel', 'title', 'question', 'emotionalCue'],
+                },
+              },
+            },
+            required: ['prompts'],
+          },
+        },
+      });
+
+      const parsed = extractSafeJson(response.text || '{}');
+      const rawPrompts = Array.isArray(parsed.prompts) ? parsed.prompts : [];
+      const prompts = rawPrompts
+        .filter(
+          (p: any) =>
+            p &&
+            typeof p.title === 'string' &&
+            typeof p.question === 'string' &&
+            p.title.trim() &&
+            p.question.trim()
+        )
+        .slice(0, 4)
+        .map((p: any, idx: number) => {
+          const matchedCard =
+            sanitizedCards.find(
+              (c) =>
+                typeof p.cardName === 'string' &&
+                c.cardName.toLowerCase() === p.cardName.trim().toLowerCase()
+            ) || sanitizedCards[idx % sanitizedCards.length];
+          return {
+            id: `ai_prompt_${Date.now()}_${idx}`,
+            focusLabel:
+              typeof p.focusLabel === 'string' && p.focusLabel.trim()
+                ? p.focusLabel.trim().slice(0, 60)
+                : 'Emotional Reflection',
+            title: p.title.trim().slice(0, 140),
+            question: p.question.trim().slice(0, 500),
+            emotionalCue:
+              typeof p.emotionalCue === 'string' && p.emotionalCue.trim()
+                ? p.emotionalCue.trim().slice(0, 240)
+                : 'Write honestly about what stirs inside you without editing.',
+            cardId: matchedCard?.cardId,
+            cardName:
+              typeof p.cardName === 'string' && p.cardName.trim()
+                ? p.cardName.trim().slice(0, 100)
+                : matchedCard?.cardName,
+            isReversed: matchedCard?.isReversed,
+            source: 'ai' as const,
+          };
+        });
+
+      if (prompts.length === 0) {
+        res.status(502).json({ error: 'Model did not return valid journaling prompts.' });
+        return;
+      }
+
+      res.json({ prompts });
+    } catch (err: any) {
+      console.error('Error in /api/journal-prompts:', err);
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to generate AI journaling prompts right now.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
+    }
+  });
+
+  // API Route for Synthesizing Reading Interpretation into Downloadable Audio (.wav)
+  app.post('/api/reading-audio', async (req: Request, res: Response) => {
+    try {
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured on the server.',
+        });
+        return;
+      }
+
+      const { text, voiceName, filename } = req.body ?? {};
+      if (typeof text !== 'string' || !text.trim()) {
+        res.status(400).json({ error: 'Reading text is required to synthesize audio.' });
+        return;
+      }
+
+      const ALLOWED_TTS_VOICES = new Set(['Kore', 'Zephyr', 'Puck', 'Charon', 'Fenrir']);
+      const safeVoice =
+        typeof voiceName === 'string' && ALLOWED_TTS_VOICES.has(voiceName.trim())
+          ? voiceName.trim()
+          : 'Kore';
+
+      const cleanText = text.replace(/\s+/g, ' ').trim().slice(0, 4800);
+      if (cleanText.length < 4) {
+        res.status(400).json({ error: 'Reading text is too short to synthesize audio.' });
+        return;
+      }
+
+      const safeFilename =
+        typeof filename === 'string' && filename.trim()
+          ? filename
+              .trim()
+              .toLowerCase()
+              .replace(/[^a-z0-9._-]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+              .slice(0, 80)
+          : 'ankita-swami-tarot-reading.wav';
+      const downloadName = safeFilename.endsWith('.wav') ? safeFilename : `${safeFilename}.wav`;
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.8-flash-lite-tts',
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              {
+                text: cleanText,
+                speechMetadata: {
+                  style: 'Warm, calm, reflective, and grounded spiritual tarot narrator',
+                },
+              },
+            ],
+          },
+        ],
+        config: {
+          responseModalities: ['AUDIO'],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName: safeVoice },
+            },
+          },
+        },
+      });
+
+      const base64Audio =
+        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!base64Audio) {
+        res.status(502).json({ error: 'No audio data was returned by the speech synthesis service.' });
+        return;
+      }
+
+      const wavBuffer = Buffer.from(base64Audio, 'base64');
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.setHeader('Content-Length', String(wavBuffer.length));
+      res.send(wavBuffer);
+    } catch (err: any) {
+      console.error('Error in /api/reading-audio:', err);
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to synthesize reading audio right now.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
+    }
+  });
+
+  // API Route for AI Nuanced Side-by-Side Tarot Card Comparison
+  app.post('/api/compare-cards', async (req: Request, res: Response) => {
+    try {
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured on the server.',
+        });
+        return;
+      }
+
+      const { cardA, cardB } = req.body ?? {};
+      const sanitizeCardInput = (raw: any) => ({
+        id: typeof raw?.id === 'string' ? raw.id.trim().slice(0, 80) : '',
+        name: typeof raw?.name === 'string' ? raw.name.trim().slice(0, 120) : '',
+        orientation: raw?.orientation === 'Reversed' ? 'Reversed' : 'Upright',
+        arcana: typeof raw?.arcana === 'string' ? raw.arcana.trim().slice(0, 20) : '',
+        suit: typeof raw?.suit === 'string' ? raw.suit.trim().slice(0, 30) : '',
+        element: typeof raw?.element === 'string' ? raw.element.trim().slice(0, 40) : '',
+        keywords: Array.isArray(raw?.keywords)
+          ? raw.keywords
+              .filter((k: unknown): k is string => typeof k === 'string')
+              .slice(0, 6)
+              .map((k: string) => k.trim().slice(0, 40))
+          : [],
+        uprightMeaning:
+          typeof raw?.uprightMeaning === 'string' ? raw.uprightMeaning.trim().slice(0, 400) : '',
+        reversedMeaning:
+          typeof raw?.reversedMeaning === 'string' ? raw.reversedMeaning.trim().slice(0, 400) : '',
+      });
+
+      const a = sanitizeCardInput(cardA);
+      const b = sanitizeCardInput(cardB);
+
+      if (!a.name || !b.name) {
+        res.status(400).json({ error: 'Two tarot cards are required for comparison.' });
+        return;
+      }
+
+      if ((a.id && b.id && a.id === b.id) || a.name.toLowerCase() === b.name.toLowerCase()) {
+        res.status(400).json({ error: 'Please select two different cards to compare.' });
+        return;
+      }
+
+      const formatCardBlock = (label: string, c: ReturnType<typeof sanitizeCardInput>) =>
+        `${label}: ${c.name} (${c.orientation})
+- Arcana/Suit: ${c.arcana || 'tarot'}${c.suit ? ` / ${c.suit}` : ''}${c.element ? ` · Element: ${c.element}` : ''}
+- Keywords: ${c.keywords.join(', ') || 'N/A'}
+- Upright Meaning: ${c.uprightMeaning || 'N/A'}
+- Reversed Meaning: ${c.reversedMeaning || 'N/A'}`;
+
+      const prompt = `Compare these two tarot cards side by side so a seeker can clearly grasp the nuanced differences between them:
+
+${formatCardBlock('Card A', a)}
+
+${formatCardBlock('Card B', b)}
+
+Provide a grounded, insightful comparison structured into JSON matching the schema:
+- "coreDistinction": 2-3 sentences contrasting the subtle spiritual, psychological, and practical difference between ${a.name} and ${b.name}.
+- "sharedBridge": 1-2 sentences explaining where their themes overlap or mirror one another.
+- "orientationNuance": 2 sentences specifically addressing the active orientations selected (${a.name} as ${a.orientation} vs. ${b.name} as ${b.orientation}).
+- "whenDrawnTogether": 2 sentences explaining what it signals when both cards appear together in the same spread.`;
+
+      const response = await generateContentWithRetry(ai, {
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            'You are Ankita Swami, master tarot educator and creator of the 78-card Ankita Swami Tarot Deck. Explain subtle distinctions between tarot cards with poetic clarity, psychological precision, and warm grounded wisdom.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              coreDistinction: {
+                type: Type.STRING,
+                description: 'Key nuanced difference between the two cards.',
+              },
+              sharedBridge: {
+                type: Type.STRING,
+                description: 'Shared ground or mirroring themes between the two cards.',
+              },
+              orientationNuance: {
+                type: Type.STRING,
+                description: 'Nuance based on each card’s active Upright or Reversed orientation.',
+              },
+              whenDrawnTogether: {
+                type: Type.STRING,
+                description: 'Meaning when both cards appear together in a spread.',
+              },
+            },
+            required: [
+              'coreDistinction',
+              'sharedBridge',
+              'orientationNuance',
+              'whenDrawnTogether',
+            ],
+          },
+        },
+      });
+
+      const parsed = extractSafeJson(response.text || '{}');
+      const coreDistinction =
+        typeof parsed.coreDistinction === 'string' ? parsed.coreDistinction.trim() : '';
+      const sharedBridge =
+        typeof parsed.sharedBridge === 'string' ? parsed.sharedBridge.trim() : '';
+      const orientationNuance =
+        typeof parsed.orientationNuance === 'string' ? parsed.orientationNuance.trim() : '';
+      const whenDrawnTogether =
+        typeof parsed.whenDrawnTogether === 'string' ? parsed.whenDrawnTogether.trim() : '';
+
+      if (!coreDistinction) {
+        res.status(502).json({ error: 'Received an empty comparison response from the model.' });
+        return;
+      }
+
+      res.json({
+        coreDistinction,
+        sharedBridge,
+        orientationNuance,
+        whenDrawnTogether,
+      });
+    } catch (err: any) {
+      console.error('Error in /api/compare-cards:', err);
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to synthesize card comparison right now.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
+    }
+  });
+
   const LORE_VISUALS_DIR = path.resolve(process.cwd(), 'server', 'generated-lore-visuals');
 
   const STYLE_DIRECTIONS: Record<string, string> = {
