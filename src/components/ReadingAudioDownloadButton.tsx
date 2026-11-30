@@ -19,9 +19,21 @@ import {
   triggerAudioBlobDownload,
 } from '../utils/readingSpeech';
 
+export interface SynthesizedAudioCallbackPayload {
+  entry: ReadingHistoryEntry;
+  blob: Blob;
+  filename: string;
+  source: 'web-speech' | 'studio-wav';
+  durationHintSeconds?: number;
+  autoPlay?: boolean;
+}
+
 export interface ReadingAudioDownloadButtonProps {
   entry: ReadingHistoryEntry;
   variant?: 'row' | 'panel';
+  hasLoadedAudio?: boolean;
+  onAudioSynthesized?: (payload: SynthesizedAudioCallbackPayload) => void;
+  onFocusInPlayer?: (entryId: string) => void;
 }
 
 type AudioTaskState =
@@ -52,6 +64,9 @@ const pickSupportedRecorderMime = (): { mimeType: string; ext: string } => {
 export const ReadingAudioDownloadButton: React.FC<ReadingAudioDownloadButtonProps> = ({
   entry,
   variant = 'row',
+  hasLoadedAudio = false,
+  onAudioSynthesized,
+  onFocusInPlayer,
 }) => {
   const speechSupported =
     typeof window !== 'undefined' &&
@@ -324,9 +339,15 @@ export const ReadingAudioDownloadButton: React.FC<ReadingAudioDownloadButtonProp
         throw new Error('Synthesized audio file was empty.');
       }
 
+      onAudioSynthesized?.({
+        entry,
+        blob: wavBlob,
+        filename,
+        source: 'studio-wav',
+      });
       triggerAudioBlobDownload(wavBlob, filename);
       setTaskState('downloaded');
-      setStatusNotice(`Downloaded ${filename}`);
+      setStatusNotice(`Downloaded ${filename} & loaded in audio player`);
       scheduleDownloadedReset();
     } catch (err: any) {
       setTaskState('idle');
@@ -453,6 +474,7 @@ export const ReadingAudioDownloadButton: React.FC<ReadingAudioDownloadButtonProp
     setStatusNotice('Speaking & recording Web Speech narration...');
     setProgress({ current: 1, total: speechChunks.length });
 
+    const recordingStartedAt = Date.now();
     try {
       recorder.start(250);
       await speakChunksSequentially(speechChunks, nextSessionId, (current) => {
@@ -471,6 +493,7 @@ export const ReadingAudioDownloadButton: React.FC<ReadingAudioDownloadButtonProp
         recorder.stop();
       }
       const audioBlob = await recordingFinishedPromise;
+      const elapsedSeconds = Math.max(1, (Date.now() - recordingStartedAt) / 1000);
       cleanupStreamsAndSpeech();
 
       if (audioBlob.size === 0) {
@@ -481,10 +504,17 @@ export const ReadingAudioDownloadButton: React.FC<ReadingAudioDownloadButtonProp
       }
 
       const filename = buildReadingAudioFilename(entry, ext);
+      onAudioSynthesized?.({
+        entry,
+        blob: audioBlob,
+        filename,
+        source: 'web-speech',
+        durationHintSeconds: elapsedSeconds,
+      });
       triggerAudioBlobDownload(audioBlob, filename);
       setProgress(null);
       setTaskState('downloaded');
-      setStatusNotice(`Downloaded Web Speech recording (${filename})`);
+      setStatusNotice(`Downloaded Web Speech recording (${filename}) & loaded in audio player`);
       scheduleDownloadedReset();
     } catch (err: any) {
       cleanupStreamsAndSpeech();
@@ -583,6 +613,17 @@ export const ReadingAudioDownloadButton: React.FC<ReadingAudioDownloadButtonProp
                   <FileAudio className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
                   <span>Direct .WAV</span>
                 </button>
+
+                {hasLoadedAudio && onFocusInPlayer && (
+                  <button
+                    type="button"
+                    onClick={() => onFocusInPlayer(entry.id)}
+                    className="px-3.5 py-2 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 border border-emerald-700/35 dark:border-emerald-400/40 text-emerald-900 dark:text-emerald-200 hover:bg-emerald-600/25 text-xs font-mono flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>Play in Audio Player</span>
+                  </button>
+                )}
               </>
             )}
           </div>
@@ -791,6 +832,20 @@ export const ReadingAudioDownloadButton: React.FC<ReadingAudioDownloadButtonProp
                     <span>Instant .WAV</span>
                   </button>
                 </div>
+
+                {hasLoadedAudio && onFocusInPlayer && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPopover(false);
+                      onFocusInPlayer(entry.id);
+                    }}
+                    className="w-full py-2 px-3 rounded-lg bg-emerald-600/15 dark:bg-emerald-500/20 border border-emerald-700/35 dark:border-emerald-400/40 text-xs font-mono text-emerald-900 dark:text-emerald-200 hover:bg-emerald-600/25 flex items-center justify-center gap-1.5"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    <span>Play Loaded File in Player</span>
+                  </button>
+                )}
               </>
             )}
           </div>

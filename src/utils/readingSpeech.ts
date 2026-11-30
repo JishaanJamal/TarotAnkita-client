@@ -174,3 +174,24 @@ export const triggerAudioBlobDownload = (blob: Blob, filename: string): void => 
     URL.revokeObjectURL(url);
   }, 1500);
 };
+
+export interface SynthesizedReadingAudio {
+  entryId: string;
+  spreadName: string;
+  readingTimestamp: string;
+  blob: Blob;
+  objectUrl: string;
+  filename: string;
+  mimeType: string;
+  source: 'web-speech' | 'studio-wav';
+  durationHintSeconds?: number;
+  createdAt: number;
+}
+
+export const formatAudioTime = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const whole = Math.floor(seconds);
+  const mins = Math.floor(whole / 60);
+  const secs = whole % 60;
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+};

@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import {
   UserCheck,
   History,
@@ -27,6 +27,7 @@ import {
   Mail,
   Heart,
   BookOpen,
+  FileDown,
 } from 'lucide-react';
 import {
   auth,
@@ -54,7 +55,12 @@ import {
 import { CARD_BACK_THEMES } from '../data/cardBackThemes';
 import { TarotCardArtwork } from './TarotCardArtwork';
 import { SocialShare } from './SocialShare';
-import { ReadingAudioDownloadButton } from './ReadingAudioDownloadButton';
+import {
+  ReadingAudioDownloadButton,
+  SynthesizedAudioCallbackPayload,
+} from './ReadingAudioDownloadButton';
+import { ReadingAudioPlayerWidget } from './ReadingAudioPlayerWidget';
+import { SynthesizedReadingAudio } from '../utils/readingSpeech';
 import { MoodDistributionChart } from './MoodDistributionChart';
 import { EmotionalArcChart } from './EmotionalArcChart';
 import {
@@ -66,6 +72,7 @@ import { DailyJournalingTab } from './DailyJournalingTab';
 import { collectTodaysCardsContext } from '../utils/journalPrompts';
 import { ReadingTagsEditor } from './ReadingTagsEditor';
 import { formatTagLabel, normalizeReadingTags } from '../utils/readingTags';
+import { exportReadingHistoryToPdf } from '../utils/readingPdfExport';
 
 interface UserProfileProps {
   user: User | null;
@@ -142,6 +149,12 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   const [insightsError, setInsightsError] = useState<string | null>(null);
   const [copiedInsights, setCopiedInsights] = useState(false);
 
+  // Reading History PDF Export state
+  const [pdfExportNotice, setPdfExportNotice] = useState<string | null>(null);
+  const [showPdfMenu, setShowPdfMenu] = useState(false);
+  const pdfMenuRef = useRef<HTMLDivElement | null>(null);
+  const pdfNoticeTimerRef = useRef<number | null>(null);
+
   const historySignature = useMemo(
     () =>
       `${readingHistory.length}:${readingHistory
@@ -150,6 +163,99 @@ export const UserProfile: React.FC<UserProfileProps> = ({
         .join('|')}`,
     [readingHistory]
   );
+
+  // Synthesized reading audio player state (in-memory Blob URLs per reading entry)
+  const [audioTracksByEntryId, setAudioTracksByEntryId] = useState<
+    Record<string, SynthesizedReadingAudio>
+  >({});
+  const [activeAudioEntryId, setActiveAudioEntryId] = useState<string | null>(null);
+  const [audioPlayNonce, setAudioPlayNonce] = useState(0);
+  const audioTracksRef = useRef<Record<string, SynthesizedReadingAudio>>({});
+  const audioPlayerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    audioTracksRef.current = audioTracksByEntryId;
+  }, [audioTracksByEntryId]);
+
+  useEffect(() => {
+    return () => {
+      (Object.values(audioTracksRef.current) as SynthesizedReadingAudio[]).forEach((track) => {
+        try {
+          URL.revokeObjectURL(track.objectUrl);
+        } catch {
+          // Ignore URL revocation errors
+        }
+      });
+    };
+  }, []);
+
+  const handleAudioSynthesized = useCallback(
+    (payload: SynthesizedAudioCallbackPayload) => {
+      const nextUrl = URL.createObjectURL(payload.blob);
+      setAudioTracksByEntryId((prev) => {
+        const existing = prev[payload.entry.id];
+        if (existing?.objectUrl) {
+          try {
+            URL.revokeObjectURL(existing.objectUrl);
+          } catch {
+            // Ignore URL revocation errors
+          }
+        }
+        return {
+          ...prev,
+          [payload.entry.id]: {
+            entryId: payload.entry.id,
+            spreadName: payload.entry.spreadName,
+            readingTimestamp: payload.entry.timestamp,
+            blob: payload.blob,
+            objectUrl: nextUrl,
+            filename: payload.filename,
+            mimeType: payload.blob.type || 'audio/wav',
+            source: payload.source,
+            durationHintSeconds: payload.durationHintSeconds,
+            createdAt: Date.now(),
+          },
+        };
+      });
+      setActiveAudioEntryId(payload.entry.id);
+      if (payload.autoPlay) {
+        setAudioPlayNonce((n) => n + 1);
+      }
+    },
+    []
+  );
+
+  const handleFocusInPlayer = useCallback((entryId: string) => {
+    setActiveAudioEntryId(entryId);
+    setAudioPlayNonce((n) => n + 1);
+    audioPlayerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, []);
+
+  useEffect(() => {
+    if (!showPdfMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (pdfMenuRef.current && !pdfMenuRef.current.contains(e.target as Node)) {
+        setShowPdfMenu(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowPdfMenu(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [showPdfMenu]);
+
+  useEffect(() => {
+    return () => {
+      if (pdfNoticeTimerRef.current !== null) {
+        window.clearTimeout(pdfNoticeTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (readingHistory.length === 0) {
@@ -381,6 +487,40 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedId(entry.id);
     setTimeout(() => setCopiedId(null), 2000);
+  };
+
+  const hasActiveHistoryFilters =
+    filterType !== 'all' ||
+    selectedMoodFilter !== null ||
+    selectedSuitFilter !== null ||
+    selectedTagFilter !== null ||
+    searchTerm.trim().length > 0;
+
+  const handleExportPdf = (scope: 'filtered' | 'all') => {
+    const targetEntries =
+      scope === 'filtered' && filteredReadings.length > 0 ? filteredReadings : readingHistory;
+    if (targetEntries.length === 0) return;
+
+    const result = exportReadingHistoryToPdf({
+      entries: targetEntries,
+      totalHistoryCount: readingHistory.length,
+      isFiltered: scope === 'filtered' && targetEntries.length < readingHistory.length,
+      user,
+      insights: insightsData,
+    });
+
+    setShowPdfMenu(false);
+    setPdfExportNotice(
+      `Exported ${result.filename} (${result.exportedCount} ${
+        result.exportedCount === 1 ? 'reading' : 'readings'
+      } · ${result.pageCount} ${result.pageCount === 1 ? 'page' : 'pages'})`
+    );
+    if (pdfNoticeTimerRef.current !== null) {
+      window.clearTimeout(pdfNoticeTimerRef.current);
+    }
+    pdfNoticeTimerRef.current = window.setTimeout(() => {
+      setPdfExportNotice(null);
+    }, 4500);
   };
 
   const handlePasswordChangeSubmit = async (e: React.FormEvent) => {
@@ -1050,6 +1190,65 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               <span>{showInsightsPanel ? 'Hide Insights' : 'View Insights'}</span>
             </button>
 
+            <div className="relative" ref={pdfMenuRef}>
+              <button
+                type="button"
+                disabled={readingHistory.length === 0}
+                onClick={() => {
+                  if (
+                    hasActiveHistoryFilters &&
+                    filteredReadings.length > 0 &&
+                    filteredReadings.length < readingHistory.length
+                  ) {
+                    setShowPdfMenu((prev) => !prev);
+                  } else {
+                    handleExportPdf('all');
+                  }
+                }}
+                aria-expanded={showPdfMenu}
+                title={
+                  readingHistory.length === 0
+                    ? 'Save at least one reading to export a PDF summary'
+                    : 'Export your reading history summary as a printable PDF'
+                }
+                className="px-4 py-2 rounded-full font-mono text-xs flex items-center gap-1.5 transition-all whitespace-nowrap shrink-0 border bg-[#f4efe4] dark:bg-stone-950 border-amber-800/25 dark:border-amber-500/35 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 disabled:opacity-45 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <FileDown className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span>Export PDF</span>
+              </button>
+
+              {showPdfMenu && (
+                <div
+                  role="menu"
+                  aria-label="PDF export scope"
+                  className="absolute right-0 top-full mt-2 z-30 w-60 rounded-2xl bg-white dark:bg-stone-900 border border-amber-800/25 dark:border-amber-500/35 shadow-2xl p-2 space-y-1"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleExportPdf('filtered')}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-mono text-amber-900 dark:text-amber-200 hover:bg-[#f4efe4] dark:hover:bg-stone-800 flex items-center justify-between gap-2"
+                  >
+                    <span>Export Filtered View</span>
+                    <span className="tabular-nums text-amber-700 dark:text-amber-400">
+                      ({filteredReadings.length})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => handleExportPdf('all')}
+                    className="w-full text-left px-3 py-2 rounded-xl text-xs font-mono text-stone-800 dark:text-stone-200 hover:bg-[#f4efe4] dark:hover:bg-stone-800 flex items-center justify-between gap-2"
+                  >
+                    <span>Export All Readings</span>
+                    <span className="tabular-nums text-stone-500 dark:text-stone-400">
+                      ({readingHistory.length})
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={() => onNavigateTab('reading')}
@@ -1093,6 +1292,23 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             )}
           </div>
         </div>
+
+        {pdfExportNotice && (
+          <div className="px-4 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-700/25 dark:border-emerald-500/30 text-xs font-mono text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-2">
+              <Check className="w-3.5 h-3.5 shrink-0" />
+              <span>{pdfExportNotice}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setPdfExportNotice(null)}
+              aria-label="Dismiss PDF export confirmation"
+              className="text-emerald-700 dark:text-emerald-300 hover:opacity-80"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
         {/* Gemini Spiritual Journey Insights Panel */}
         {showInsightsPanel && (
@@ -1500,6 +1716,20 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           </div>
         )}
 
+        {/* Dedicated Audio Player Widget for Past Readings */}
+        {readingHistory.length > 0 && (
+          <div ref={audioPlayerRef}>
+            <ReadingAudioPlayerWidget
+              readingHistory={readingHistory}
+              audioTracksByEntryId={audioTracksByEntryId}
+              activeEntryId={activeAudioEntryId}
+              playRequestNonce={audioPlayNonce}
+              onSelectEntryId={(entryId) => setActiveAudioEntryId(entryId)}
+              onAudioSynthesized={handleAudioSynthesized}
+            />
+          </div>
+        )}
+
         {/* Chronological Timeline List */}
         {filteredReadings.length === 0 ? (
           <div className="rounded-3xl bg-white/95 dark:bg-stone-900/60 border border-amber-800/15 dark:border-amber-500/20 p-12 text-center space-y-4">
@@ -1664,6 +1894,9 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                       <ReadingAudioDownloadButton
                         entry={entry}
                         variant="row"
+                        hasLoadedAudio={Boolean(audioTracksByEntryId[entry.id])}
+                        onAudioSynthesized={handleAudioSynthesized}
+                        onFocusInPlayer={handleFocusInPlayer}
                       />
 
                       <button
@@ -1803,6 +2036,9 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                       <ReadingAudioDownloadButton
                         entry={entry}
                         variant="panel"
+                        hasLoadedAudio={Boolean(audioTracksByEntryId[entry.id])}
+                        onAudioSynthesized={handleAudioSynthesized}
+                        onFocusInPlayer={handleFocusInPlayer}
                       />
 
                       <SocialShare
