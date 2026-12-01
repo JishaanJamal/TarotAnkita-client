@@ -1,9 +1,30 @@
-import React, { useState } from 'react';
-import { RefreshCw, Compass, History, Sparkles, Sun, Moon, Share2, Lock, ShieldCheck } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  RefreshCw,
+  Compass,
+  History,
+  Sparkles,
+  Sun,
+  Moon,
+  Share2,
+  Lock,
+  ShieldCheck,
+  Instagram,
+  ExternalLink,
+  Check,
+  X,
+  RotateCcw,
+} from 'lucide-react';
 import { DailyCardDraw, PrivilegedCardLore, ReadingHistoryEntry, StaffRoleType, TarotCard } from '../types';
 import { formatReadableDate } from '../utils/tarotStorage';
-import { buildReadingPermalink } from '../utils/readingPermalink';
+import { buildReadingPermalink, copyTextToClipboard } from '../utils/readingPermalink';
 import { publishSharedReading } from '../utils/firestoreService';
+import {
+  buildDailyDrawShareCopy,
+  downloadShareFile,
+  generateDailyDrawShareImage,
+  shareViaWebShareApi,
+} from '../utils/dailyShareCard';
 import { TarotCardFlip } from './TarotCardFlip';
 import { ShareModal } from './ShareModal';
 
@@ -18,6 +39,28 @@ interface DailyCardWidgetProps {
   onNavigateTab: (tab: string) => void;
 }
 
+const DAILY_DISMISS_STORAGE_PREFIX = 'ankita_daily_card_dismissed_v1_';
+
+function readDismissedDate(storageKey: string): string | null {
+  try {
+    return localStorage.getItem(storageKey);
+  } catch {
+    return null;
+  }
+}
+
+function writeDismissedDate(storageKey: string, dateStr: string | null): void {
+  try {
+    if (dateStr) {
+      localStorage.setItem(storageKey, dateStr);
+    } else {
+      localStorage.removeItem(storageKey);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
   dailyDraw,
   card,
@@ -30,14 +73,91 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
 }) => {
   const [isFlippedToBack, setIsFlippedToBack] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isSharing, setIsSharing] = useState(false);
+  const [shareStatus, setShareStatus] = useState<{
+    message: string;
+    showInstagramLink?: boolean;
+  } | null>(null);
+  const [resolvedShareUrl, setResolvedShareUrl] = useState<string>('');
+  const statusTimerRef = useRef<number | null>(null);
+
+  const dismissStorageKey = `${DAILY_DISMISS_STORAGE_PREFIX}${verifiedUserId || 'guest'}`;
+  const [isDismissed, setIsDismissed] = useState<boolean>(() => {
+    if (!dailyDraw) return false;
+    return readDismissedDate(dismissStorageKey) === dailyDraw.date;
+  });
+
+  // Mobile swipe-to-dismiss state (compositor transform & opacity only)
+  const [swipeOffsetX, setSwipeOffsetX] = useState(0);
+  const [isDraggingSwipe, setIsDraggingSwipe] = useState(false);
+  const [dismissAnimatingDir, setDismissAnimatingDir] = useState<-1 | 1 | 0>(0);
+  const dismissTimerRef = useRef<number | null>(null);
+  const touchGestureRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lock: 'none' | 'horizontal' | 'vertical';
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startTime: 0,
+    lock: 'none',
+  });
+
+  const entryId = dailyDraw ? `daily_${dailyDraw.date}` : '';
+
+  useEffect(() => {
+    if (!dailyDraw) {
+      setIsDismissed(false);
+      return;
+    }
+    setIsDismissed(readDismissedDate(dismissStorageKey) === dailyDraw.date);
+    setSwipeOffsetX(0);
+    setDismissAnimatingDir(0);
+    setIsDraggingSwipe(false);
+  }, [dailyDraw, dismissStorageKey]);
+
+  useEffect(() => {
+    if (!dailyDraw || !card) return;
+    const entry: ReadingHistoryEntry = {
+      id: `daily_${dailyDraw.date}`,
+      timestamp: dailyDraw.drawnAt,
+      spreadType: 'daily',
+      spreadName: 'Daily Card Guidance',
+      drawnCards: [
+        {
+          cardId: card.id,
+          cardName: card.name,
+          isReversed: dailyDraw.isReversed,
+          positionTitle: 'Card of the Day',
+          image: card.image,
+          arcana: card.arcana,
+          suit: card.suit,
+          element: card.element,
+        },
+      ],
+      dailyInterpretation: dailyDraw.interpretation,
+    };
+    setResolvedShareUrl(buildReadingPermalink(entry, verifiedUserId));
+  }, [dailyDraw, card, verifiedUserId, entryId]);
+
+  useEffect(() => {
+    return () => {
+      if (statusTimerRef.current !== null) {
+        window.clearTimeout(statusTimerRef.current);
+      }
+      if (dismissTimerRef.current !== null) {
+        window.clearTimeout(dismissTimerRef.current);
+      }
+    };
+  }, []);
 
   if (!dailyDraw || !card) return null;
 
   const isStaff = staffRole === 'owner' || staffRole === 'admin';
   const formattedDate = formatReadableDate(dailyDraw.date);
-  const dailyShareText = `My Daily Card from the Ankita Swami Tarot Deck (${formattedDate}): ${card.name} (${
-    dailyDraw.isReversed ? 'Reversed' : 'Upright'
-  })\n\n${dailyDraw.interpretation}`;
   const dailyEntry: ReadingHistoryEntry = {
     id: `daily_${dailyDraw.date}`,
     timestamp: dailyDraw.drawnAt,
@@ -57,172 +177,547 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
     ],
     dailyInterpretation: dailyDraw.interpretation,
   };
-  const dailyShareUrl = buildReadingPermalink(dailyEntry, verifiedUserId);
+
+  const activeShareUrl = resolvedShareUrl || buildReadingPermalink(dailyEntry, verifiedUserId);
+  const shareCopy = buildDailyDrawShareCopy(dailyDraw, card, activeShareUrl, formattedDate);
+  const dailyShareText = `My Daily Card from the Ankita Swami Tarot Deck (${formattedDate}): ${card.name} (${
+    dailyDraw.isReversed ? 'Reversed' : 'Upright'
+  })\n\n${dailyDraw.interpretation}`;
+
   const arcanaLabel =
     card.arcana === 'major'
       ? 'Major Arcana'
       : `Minor Arcana · ${card.suit ? card.suit.charAt(0).toUpperCase() + card.suit.slice(1) : ''}`;
 
+  const commitDismissDailyCard = (direction: -1 | 1 = 1) => {
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    setIsDraggingSwipe(false);
+    touchGestureRef.current.active = false;
+
+    if (prefersReducedMotion) {
+      writeDismissedDate(dismissStorageKey, dailyDraw.date);
+      setIsDismissed(true);
+      setSwipeOffsetX(0);
+      setDismissAnimatingDir(0);
+      return;
+    }
+
+    setDismissAnimatingDir(direction);
+    setSwipeOffsetX(direction * 360);
+
+    if (dismissTimerRef.current !== null) {
+      window.clearTimeout(dismissTimerRef.current);
+    }
+    dismissTimerRef.current = window.setTimeout(() => {
+      writeDismissedDate(dismissStorageKey, dailyDraw.date);
+      setIsDismissed(true);
+      setSwipeOffsetX(0);
+      setDismissAnimatingDir(0);
+    }, 190);
+  };
+
+  const handleRestoreDailyCard = () => {
+    if (dismissTimerRef.current !== null) {
+      window.clearTimeout(dismissTimerRef.current);
+    }
+    writeDismissedDate(dismissStorageKey, null);
+    setIsDismissed(false);
+    setSwipeOffsetX(0);
+    setDismissAnimatingDir(0);
+    setIsDraggingSwipe(false);
+  };
+
+  const isMobileViewport = () =>
+    typeof window !== 'undefined' &&
+    (window.innerWidth < 1024 ||
+      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches));
+
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (dismissAnimatingDir !== 0 || e.touches.length !== 1 || !isMobileViewport()) return;
+    const touch = e.touches[0];
+    touchGestureRef.current = {
+      active: true,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: Date.now(),
+      lock: 'none',
+    };
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const gesture = touchGestureRef.current;
+    if (!gesture.active || e.touches.length !== 1) return;
+
+    const touch = e.touches[0];
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+
+    if (gesture.lock === 'none') {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+        gesture.lock = 'horizontal';
+        setIsDraggingSwipe(true);
+      } else {
+        gesture.lock = 'vertical';
+        gesture.active = false;
+        return;
+      }
+    }
+
+    if (gesture.lock === 'horizontal') {
+      setSwipeOffsetX(dx);
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const gesture = touchGestureRef.current;
+    if (!gesture.active) {
+      setIsDraggingSwipe(false);
+      return;
+    }
+
+    const lock = gesture.lock;
+    const elapsedMs = Math.max(1, Date.now() - gesture.startTime);
+    const velocityX = Math.abs(swipeOffsetX) / elapsedMs;
+    gesture.active = false;
+    gesture.lock = 'none';
+    setIsDraggingSwipe(false);
+
+    if (lock !== 'horizontal') {
+      setSwipeOffsetX(0);
+      return;
+    }
+
+    const shouldDismiss =
+      Math.abs(swipeOffsetX) >= 95 || (Math.abs(swipeOffsetX) >= 48 && velocityX >= 0.45);
+
+    if (shouldDismiss) {
+      commitDismissDailyCard(swipeOffsetX >= 0 ? 1 : -1);
+    } else {
+      setSwipeOffsetX(0);
+    }
+  };
+
+  const showTransientStatus = (message: string, showInstagramLink = false) => {
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+    }
+    setShareStatus({ message, showInstagramLink });
+    statusTimerRef.current = window.setTimeout(() => {
+      setShareStatus(null);
+    }, showInstagramLink ? 8000 : 4000);
+  };
+
+  const resolveDailyPermalink = async (): Promise<string> => {
+    if (!verifiedUserId) {
+      const snapshotLink = buildReadingPermalink(dailyEntry, undefined);
+      setResolvedShareUrl(snapshotLink);
+      return snapshotLink;
+    }
+
+    try {
+      await publishSharedReading(verifiedUserId, dailyEntry);
+      const firestoreLink = buildReadingPermalink(dailyEntry, verifiedUserId);
+      setResolvedShareUrl(firestoreLink);
+      return firestoreLink;
+    } catch {
+      const fallbackLink = buildReadingPermalink(dailyEntry, undefined);
+      setResolvedShareUrl(fallbackLink);
+      return fallbackLink;
+    }
+  };
+
+  const handleGenerateDailyShareFile = async (): Promise<File | null> => {
+    return generateDailyDrawShareImage(dailyDraw, card, formattedDate);
+  };
+
+  const handleWebShareDailyDraw = async () => {
+    if (isSharing) return;
+    setIsSharing(true);
+    try {
+      const url = await resolveDailyPermalink();
+      const freshCopy = buildDailyDrawShareCopy(dailyDraw, card, url, formattedDate);
+      const cardImageFile = await handleGenerateDailyShareFile();
+
+      const outcome = await shareViaWebShareApi({
+        title: freshCopy.title,
+        text: freshCopy.shortText,
+        url,
+        files: cardImageFile ? [cardImageFile] : undefined,
+      });
+
+      if (outcome === 'shared') {
+        showTransientStatus('Daily draw shared via your device share sheet.');
+      } else if (outcome === 'unsupported') {
+        setIsShareOpen(true);
+      }
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  const handleInstagramDirectShare = async () => {
+    if (isSharing) return;
+    setIsSharing(true);
+    try {
+      const url = await resolveDailyPermalink();
+      const freshCopy = buildDailyDrawShareCopy(dailyDraw, card, url, formattedDate);
+      const cardImageFile = await handleGenerateDailyShareFile();
+
+      const outcome = await shareViaWebShareApi({
+        title: freshCopy.title,
+        text: freshCopy.instagramCaption,
+        url: cardImageFile ? undefined : url,
+        files: cardImageFile ? [cardImageFile] : undefined,
+      });
+
+      if (outcome === 'shared') {
+        showTransientStatus('Opened device share sheet for Instagram.');
+        return;
+      }
+      if (outcome === 'cancelled') {
+        return;
+      }
+
+      await copyTextToClipboard(freshCopy.instagramCaption);
+      if (cardImageFile) {
+        downloadShareFile(cardImageFile);
+        showTransientStatus(
+          'Daily card PNG downloaded and Instagram caption copied to clipboard.',
+          true
+        );
+      } else {
+        showTransientStatus(
+          'Instagram caption copied to clipboard — ready to paste into your post or Story.',
+          true
+        );
+      }
+    } finally {
+      setIsSharing(false);
+    }
+  };
+
+  if (isDismissed) {
+    return (
+      <section
+        aria-label="Daily Tarot Card Cleared"
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-2 text-stone-900 dark:text-amber-50"
+      >
+        <div className="rounded-2xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-stone-600 dark:text-stone-300">
+            <span className="text-amber-800 dark:text-amber-300 font-semibold">
+              Daily Card Cleared
+            </span>
+            <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+            <span className="font-serif text-sm text-stone-900 dark:text-amber-100">
+              {card.name}
+            </span>
+            <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+            <span className="tabular-nums">{formattedDate}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRestoreDailyCard}
+            className="min-h-[44px] px-4 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/80 dark:hover:bg-stone-800 text-xs font-mono font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+            <span>Show Daily Card</span>
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  const swipeOpacity =
+    dismissAnimatingDir !== 0
+      ? 0
+      : Math.max(0.25, 1 - Math.abs(swipeOffsetX) / 280);
+  const swipeReadyToDismiss = Math.abs(swipeOffsetX) >= 95;
+
   return (
     <section
       aria-label="Daily Tarot Card"
-      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-4 text-stone-900 dark:text-amber-50"
+      className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-14 pb-4 text-stone-900 dark:text-amber-50 overflow-x-clip"
     >
-      <div className="rounded-3xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/25 p-6 sm:p-10 shadow-xl shadow-amber-900/5 dark:shadow-xl">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          {/* Left Column: Interactive 3D Daily Card */}
-          <div className="lg:col-span-4 flex flex-col items-center space-y-3">
-            <button
-              type="button"
-              onClick={() => setIsFlippedToBack((prev) => !prev)}
-              aria-label={
-                isFlippedToBack
-                  ? `Flip ${card.name} to reveal card front`
-                  : `Flip ${card.name} to view unique card back`
-              }
-              aria-pressed={isFlippedToBack}
-              className="group relative w-56 sm:w-64 aspect-[3/5] rounded-2xl border border-amber-600/60 dark:border-amber-400/70 shadow-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-transform duration-200 hover:-translate-y-1 bg-stone-950"
-            >
-              <TarotCardFlip
-                card={card}
-                isFaceDown={isFlippedToBack}
-                isReversed={dailyDraw.isReversed}
-                selectedThemeId={selectedThemeId}
-                cardBackImage={cardBackImage}
-              />
-            </button>
+      <div className="relative">
+        {/* Background cue revealed while horizontally swiping on mobile */}
+        {Math.abs(swipeOffsetX) > 10 && (
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 rounded-3xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 flex items-center justify-center px-6 pointer-events-none"
+          >
+            <span className="text-xs font-mono uppercase tracking-wider text-amber-900 dark:text-amber-200">
+              {swipeReadyToDismiss ? 'Release to clear daily card' : 'Swipe to clear daily card'}
+            </span>
+          </div>
+        )}
 
+        <div
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
+          style={{
+            transform: `translate3d(${swipeOffsetX}px, 0, 0)`,
+            opacity: swipeOpacity,
+            transition: isDraggingSwipe
+              ? 'none'
+              : 'transform 190ms cubic-bezier(0.16, 1, 0.3, 1), opacity 190ms cubic-bezier(0.16, 1, 0.3, 1)',
+          }}
+          className="relative touch-pan-y rounded-3xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/25 p-6 sm:p-10 shadow-xl shadow-amber-900/5 dark:shadow-xl"
+        >
+          {/* Mobile Swipe Hint & One-Tap Clear Control */}
+          <div className="lg:hidden flex items-center justify-between gap-2 pb-4 mb-4 border-b border-amber-800/10 dark:border-amber-500/15">
+            <span className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
+              Swipe card left or right to clear
+            </span>
             <button
               type="button"
-              onClick={() => setIsFlippedToBack((prev) => !prev)}
-              className="inline-flex items-center justify-center gap-1.5 text-xs font-mono text-amber-900 dark:text-amber-200 bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 rounded-full py-1.5 px-4 hover:bg-amber-100/80 dark:hover:bg-stone-800 transition-colors"
+              onClick={() => commitDismissDailyCard(1)}
+              aria-label="Clear daily card view"
+              className="min-h-[44px] min-w-[44px] px-3 rounded-xl bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-100 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
             >
-              <RefreshCw className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>{isFlippedToBack ? 'Reveal Card Face' : 'View Unique Card Back'}</span>
+              <X className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+              <span>Dismiss</span>
             </button>
           </div>
 
-          {/* Right Column: Daily Interpretation & Guidance */}
-          <div className="lg:col-span-8 space-y-6">
-            <div className="space-y-2.5">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-amber-700 dark:text-amber-400/90">
-                <span>Daily Card</span>
-                <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
-                <span className="tabular-nums">{formattedDate}</span>
-                <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
-                <span>{arcanaLabel}</span>
-                {card.element && (
-                  <>
-                    <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
-                    <span>{card.element}</span>
-                  </>
-                )}
-              </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+            {/* Left Column: Interactive 3D Daily Card */}
+            <div className="lg:col-span-4 flex flex-col items-center space-y-3">
+              <button
+                type="button"
+                onClick={() => setIsFlippedToBack((prev) => !prev)}
+                aria-label={
+                  isFlippedToBack
+                    ? `Flip ${card.name} to reveal card front`
+                    : `Flip ${card.name} to view unique card back`
+                }
+                aria-pressed={isFlippedToBack}
+                className="group relative w-56 sm:w-64 aspect-[3/5] rounded-2xl border border-amber-600/60 dark:border-amber-400/70 shadow-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 transition-transform duration-200 hover:-translate-y-1 bg-stone-950"
+              >
+                <TarotCardFlip
+                  card={card}
+                  isFaceDown={isFlippedToBack}
+                  isReversed={dailyDraw.isReversed}
+                  selectedThemeId={selectedThemeId}
+                  cardBackImage={cardBackImage}
+                />
+              </button>
 
-              <div className="flex flex-wrap items-baseline gap-3">
-                <h2 className="font-serif text-3xl sm:text-4xl font-normal tracking-wide text-stone-900 dark:text-amber-100 text-balance">
-                  {card.name}
-                </h2>
-                <span className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-800 dark:text-amber-300">
-                  {dailyDraw.isReversed ? (
-                    <>
-                      <Moon className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                      <span>Reversed Orientation</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sun className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                      <span>Upright Orientation</span>
-                    </>
-                  )}
-                </span>
-              </div>
-
-              <p className="text-xs font-mono text-stone-600 dark:text-stone-400">
-                {card.keywords.join(' · ')}
-              </p>
+              <button
+                type="button"
+                onClick={() => setIsFlippedToBack((prev) => !prev)}
+                className="inline-flex items-center justify-center gap-1.5 text-xs font-mono text-amber-900 dark:text-amber-200 bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 rounded-full py-1.5 px-4 hover:bg-amber-100/80 dark:hover:bg-stone-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                <span>{isFlippedToBack ? 'Reveal Card Face' : 'View Unique Card Back'}</span>
+              </button>
             </div>
 
-            <div className="space-y-4 border-t border-amber-800/15 dark:border-amber-500/15 pt-5">
-              <div className="space-y-1.5">
-                <h3 className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                  <span>Today's Inspiring Interpretation</span>
-                </h3>
-                <p className="text-stone-700 dark:text-stone-200 text-sm sm:text-base font-light leading-relaxed max-w-3xl">
-                  {dailyDraw.interpretation}
+            {/* Right Column: Daily Interpretation & Guidance */}
+            <div className="lg:col-span-8 space-y-6">
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-mono text-amber-700 dark:text-amber-400/90">
+                  <span>Daily Card</span>
+                  <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                  <span className="tabular-nums">{formattedDate}</span>
+                  <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                  <span>{arcanaLabel}</span>
+                  {card.element && (
+                    <>
+                      <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                      <span>{card.element}</span>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-baseline gap-3">
+                  <h2 className="font-serif text-3xl sm:text-4xl font-normal tracking-wide text-stone-900 dark:text-amber-100 text-balance">
+                    {card.name}
+                  </h2>
+                  <span className="inline-flex items-center gap-1.5 text-xs font-mono text-amber-800 dark:text-amber-300">
+                    {dailyDraw.isReversed ? (
+                      <>
+                        <Moon className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                        <span>Reversed Orientation</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sun className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                        <span>Upright Orientation</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <p className="text-xs font-mono text-stone-600 dark:text-stone-400">
+                  {card.keywords.join(' · ')}
                 </p>
               </div>
 
-              {isStaff && privilegedLore ? (
-                <div className="pt-3 border-t border-amber-800/15 dark:border-amber-500/15 space-y-3">
-                  <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>
-                      Unlocked for {staffRole === 'owner' ? 'Website Owner (Ankita Swami)' : 'Admin (Jamal Ahmed)'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                    <div className="p-3.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950/80 border border-amber-800/15 dark:border-amber-500/20 space-y-1">
-                      <span className="font-mono uppercase text-amber-800 dark:text-amber-300 block">Complete Card Information</span>
-                      <p className="text-stone-700 dark:text-stone-300 font-light leading-relaxed">{privilegedLore.completeInfo}</p>
-                    </div>
-                    <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-700/20 dark:border-amber-500/25 space-y-1">
-                      <span className="font-mono uppercase text-amber-800 dark:text-amber-300 block">What This Card Resembles</span>
-                      <p className="text-stone-800 dark:text-amber-100/90 font-light leading-relaxed">{privilegedLore.resembles}</p>
-                    </div>
-                  </div>
-                  <p className="text-xs text-stone-700 dark:text-stone-300 font-light leading-relaxed">
-                    <strong className="font-mono text-amber-800 dark:text-amber-300 uppercase">Symbolism: </strong>
-                    {privilegedLore.symbolism}
+              <div className="space-y-4 border-t border-amber-800/15 dark:border-amber-500/15 pt-5">
+                <div className="space-y-1.5">
+                  <h3 className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span>Today's Inspiring Interpretation</span>
+                  </h3>
+                  <p className="text-stone-700 dark:text-stone-200 text-sm sm:text-base font-light leading-relaxed max-w-3xl">
+                    {dailyDraw.interpretation}
                   </p>
                 </div>
-              ) : (
-                <div className="pt-2 flex items-center gap-2 text-xs text-stone-600 dark:text-stone-400 font-light">
-                  <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
-                  <span>
-                    Complete card lore, reading patterns, and what this card resembles are visible exclusively to Website Owner Ankita Swami and Admin Jamal Ahmed.
+
+                {isStaff && privilegedLore ? (
+                  <div className="pt-3 border-t border-amber-800/15 dark:border-amber-500/15 space-y-3">
+                    <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>
+                        Unlocked for {staffRole === 'owner' ? 'Website Owner (Ankita Swami)' : 'Admin (Jamal Ahmed)'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <div className="p-3.5 rounded-xl bg-[#f4efe4] dark:bg-stone-950/80 border border-amber-800/15 dark:border-amber-500/20 space-y-1">
+                        <span className="font-mono uppercase text-amber-800 dark:text-amber-300 block">Complete Card Information</span>
+                        <p className="text-stone-700 dark:text-stone-300 font-light leading-relaxed">{privilegedLore.completeInfo}</p>
+                      </div>
+                      <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-700/20 dark:border-amber-500/25 space-y-1">
+                        <span className="font-mono uppercase text-amber-800 dark:text-amber-300 block">What This Card Resembles</span>
+                        <p className="text-stone-800 dark:text-amber-100/90 font-light leading-relaxed">{privilegedLore.resembles}</p>
+                      </div>
+                    </div>
+                    <p className="text-xs text-stone-700 dark:text-stone-300 font-light leading-relaxed">
+                      <strong className="font-mono text-amber-800 dark:text-amber-300 uppercase">Symbolism: </strong>
+                      {privilegedLore.symbolism}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="pt-2 flex items-center gap-2 text-xs text-stone-600 dark:text-stone-400 font-light">
+                    <Lock className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                    <span>
+                      Complete card lore, reading patterns, and what this card resembles are visible exclusively to Website Owner Ankita Swami and Admin Jamal Ahmed.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2 space-y-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('reading')}
+                    className="px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-xs tracking-wider uppercase hover:brightness-110 transition-all flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <Compass className="w-3.5 h-3.5" />
+                    <span>Explore Full Spread</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onNavigateTab('profile')}
+                    className="px-5 py-2.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-stone-800 dark:hover:text-amber-100 font-medium text-xs tracking-wider uppercase transition-all flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <History className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>View Reading History</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleWebShareDailyDraw()}
+                    disabled={isSharing}
+                    aria-label="Share daily tarot draw via Web Share API or social channels"
+                    className="px-5 py-2.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-stone-800 dark:hover:text-amber-100 font-medium text-xs tracking-wider uppercase transition-all flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>{isSharing ? 'Preparing Share...' : 'Share Daily Draw'}</span>
+                  </button>
+
+                  <span className="text-xs text-stone-600 dark:text-stone-400 font-light ml-auto">
+                    One card drawn automatically each day
                   </span>
                 </div>
-              )}
-            </div>
 
-            <div className="pt-2 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => onNavigateTab('reading')}
-                className="px-5 py-2.5 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-xs tracking-wider uppercase hover:brightness-110 transition-all flex items-center gap-2 whitespace-nowrap shrink-0"
-              >
-                <Compass className="w-3.5 h-3.5" />
-                <span>Explore Full Spread</span>
-              </button>
+                {/* Direct Social Media Bar (Instagram, Twitter/X, Facebook + All Channels) */}
+                <div className="pt-3 border-t border-amber-800/10 dark:border-amber-500/15 flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400 mr-1">
+                    Share to:
+                  </span>
 
-              <button
-                type="button"
-                onClick={() => onNavigateTab('profile')}
-                className="px-5 py-2.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-stone-800 dark:hover:text-amber-100 font-medium text-xs tracking-wider uppercase transition-all flex items-center gap-2 whitespace-nowrap shrink-0"
-              >
-                <History className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                <span>View Reading History</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleInstagramDirectShare()}
+                    disabled={isSharing}
+                    aria-label="Share daily tarot draw to Instagram"
+                    className="px-3.5 py-1.5 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 text-xs font-mono text-stone-900 dark:text-amber-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60"
+                  >
+                    <Instagram className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                    <span>Instagram</span>
+                  </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  if (verifiedUserId) {
-                    void publishSharedReading(verifiedUserId, dailyEntry).catch(() => {});
-                  }
-                  setIsShareOpen(true);
-                }}
-                className="px-5 py-2.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-stone-800 dark:hover:text-amber-100 font-medium text-xs tracking-wider uppercase transition-all flex items-center gap-2 whitespace-nowrap shrink-0"
-              >
-                <Share2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                <span>Share Card</span>
-              </button>
+                  <a
+                    href={shareCopy.twitterHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => void resolveDailyPermalink()}
+                    aria-label="Share daily tarot draw to X (Twitter)"
+                    className="px-3.5 py-1.5 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 text-xs font-mono text-stone-900 dark:text-amber-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <Share2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                    <span>Twitter / X</span>
+                  </a>
 
-              <span className="text-xs text-stone-600 dark:text-stone-400 font-light ml-auto">
-                One card drawn automatically each day
-              </span>
+                  <a
+                    href={shareCopy.facebookHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => void resolveDailyPermalink()}
+                    aria-label="Share daily tarot draw to Facebook"
+                    className="px-3.5 py-1.5 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 text-xs font-mono text-stone-900 dark:text-amber-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+                    <span>Facebook</span>
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void resolveDailyPermalink();
+                      setIsShareOpen(true);
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 text-xs font-mono text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <span>More Options</span>
+                  </button>
+                </div>
+
+                {shareStatus && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-700/25 dark:border-emerald-500/30 text-xs text-stone-800 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>{shareStatus.message}</span>
+                    </span>
+                    {shareStatus.showInstagramLink && (
+                      <a
+                        href="https://www.instagram.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="font-mono font-semibold text-amber-800 dark:text-amber-300 underline underline-offset-2 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                      >
+                        <span>Open Instagram</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -233,7 +728,9 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
         onClose={() => setIsShareOpen(false)}
         title={`Daily Card · ${card.name}`}
         shareText={dailyShareText}
-        shareUrl={dailyShareUrl}
+        shareUrl={activeShareUrl}
+        instagramCaption={shareCopy.instagramCaption}
+        onGenerateShareImage={handleGenerateDailyShareFile}
       />
     </section>
   );

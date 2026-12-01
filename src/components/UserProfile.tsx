@@ -73,6 +73,8 @@ import { collectTodaysCardsContext } from '../utils/journalPrompts';
 import { ReadingTagsEditor } from './ReadingTagsEditor';
 import { formatTagLabel, normalizeReadingTags } from '../utils/readingTags';
 import { exportReadingHistoryToPdf } from '../utils/readingPdfExport';
+import { ReadingCalendar } from './ReadingCalendar';
+import { formatReadableDate, getLocalDateKey } from '../utils/tarotStorage';
 
 interface UserProfileProps {
   user: User | null;
@@ -125,11 +127,13 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   const [selectedMoodFilter, setSelectedMoodFilter] = useState<string | null>(null);
   const [selectedTagFilter, setSelectedTagFilter] = useState<string | null>(null);
   const [selectedSuitFilter, setSelectedSuitFilter] = useState<TarotSuitCategory | null>(null);
+  const [selectedDateFilter, setSelectedDateFilter] = useState<string | null>(null);
   const [editingTagsId, setEditingTagsId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(
     readingHistory.length > 0 ? readingHistory[0].id : null
   );
+  const historyTimelineRef = useRef<HTMLDivElement | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [claimMessage, setClaimMessage] = useState<string | null>(null);
@@ -263,6 +267,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       setSelectedMoodFilter(null);
       setSelectedTagFilter(null);
       setSelectedSuitFilter(null);
+      setSelectedDateFilter(null);
       setEditingTagsId(null);
       setShowInsightsPanel(false);
       setInsightsData(null);
@@ -286,11 +291,48 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     ) {
       setSelectedTagFilter(null);
     }
+    if (
+      selectedDateFilter &&
+      !readingHistory.some((r) => getLocalDateKey(new Date(r.timestamp)) === selectedDateFilter)
+    ) {
+      setSelectedDateFilter(null);
+    }
     setExpandedId((prev) => {
       if (prev && readingHistory.some((r) => r.id === prev)) return prev;
       return readingHistory[0].id;
     });
-  }, [readingHistory, selectedMoodFilter, selectedTagFilter]);
+  }, [readingHistory, selectedMoodFilter, selectedTagFilter, selectedDateFilter]);
+
+  const handleSelectCalendarDate = useCallback(
+    (dateKey: string | null) => {
+      setSelectedDateFilter(dateKey);
+      if (dateKey) {
+        const firstMatch = readingHistory.find(
+          (entry) => getLocalDateKey(new Date(entry.timestamp)) === dateKey
+        );
+        if (firstMatch) {
+          setExpandedId(firstMatch.id);
+        }
+      }
+    },
+    [readingHistory]
+  );
+
+  const handleJumpToReadingFromCalendar = useCallback((entryId: string, dateKey: string) => {
+    setSelectedDateFilter(dateKey);
+    setFilterType('all');
+    setSelectedMoodFilter(null);
+    setSelectedTagFilter(null);
+    setSelectedSuitFilter(null);
+    setSearchTerm('');
+    setExpandedId(entryId);
+
+    window.requestAnimationFrame(() => {
+      const target =
+        document.getElementById(`reading-entry-${entryId}`) || historyTimelineRef.current;
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
 
   const handleFetchInsights = async (forceRefresh = false) => {
     if (readingHistory.length === 0) return;
@@ -417,6 +459,12 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       ) {
         return false;
       }
+      if (
+        selectedDateFilter &&
+        getLocalDateKey(new Date(entry.timestamp)) !== selectedDateFilter
+      ) {
+        return false;
+      }
 
       const entryTags = normalizeReadingTags(entry.tags);
       if (selectedTagFilter && !entryTags.includes(selectedTagFilter)) return false;
@@ -448,7 +496,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
       const timeB = new Date(b.timestamp).getTime();
       return sortOrder === 'newest' ? timeB - timeA : timeA - timeB;
     });
-  }, [readingHistory, filterType, selectedMoodFilter, selectedSuitFilter, selectedTagFilter, searchTerm, sortOrder]);
+  }, [readingHistory, filterType, selectedMoodFilter, selectedSuitFilter, selectedTagFilter, selectedDateFilter, searchTerm, sortOrder]);
 
   const verifiedUserId = user?.isLoggedIn && user?.emailVerified ? user.id : undefined;
   const totalSpreadReadings = readingHistory.filter((r) => r.spreadType !== 'daily').length;
@@ -494,6 +542,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     selectedMoodFilter !== null ||
     selectedSuitFilter !== null ||
     selectedTagFilter !== null ||
+    selectedDateFilter !== null ||
     searchTerm.trim().length > 0;
 
   const handleExportPdf = (scope: 'filtered' | 'all') => {
@@ -1509,6 +1558,15 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           </div>
         )}
 
+        {/* Interactive Monthly Reading Calendar */}
+        <ReadingCalendar
+          readingHistory={readingHistory}
+          selectedDateKey={selectedDateFilter}
+          onSelectDateKey={handleSelectCalendarDate}
+          onJumpToReading={handleJumpToReadingFromCalendar}
+          onNavigateReading={() => onNavigateTab('reading')}
+        />
+
         {/* Filter & Chronological Sort Controls */}
         <div className="flex flex-col xl:flex-row gap-3 justify-between items-stretch xl:items-center bg-white/95 dark:bg-stone-900/75 p-4 rounded-2xl border border-amber-800/15 dark:border-amber-500/20 shadow-sm dark:shadow-none">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1645,24 +1703,34 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           </div>
         )}
 
-        {(selectedMoodFilter || selectedTagFilter || selectedSuitFilter) && (
+        {(selectedMoodFilter || selectedTagFilter || selectedSuitFilter || selectedDateFilter) && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-700/25 dark:border-amber-500/30 text-xs font-mono text-amber-900 dark:text-amber-200">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <span>
                 Filtered ({filteredReadings.length}{' '}
                 {filteredReadings.length === 1 ? 'entry' : 'entries'}):
               </span>
-              {selectedMoodFilter && (
+              {selectedDateFilter && (
                 <span>
-                  Mood{' '}
-                  <strong>
-                    {selectedMoodFilter === '__no_mood__' ? 'No Mood Assigned' : selectedMoodFilter}
-                  </strong>
+                  Date <strong>{formatReadableDate(selectedDateFilter)}</strong>
                 </span>
+              )}
+              {selectedMoodFilter && (
+                <>
+                  {selectedDateFilter && (
+                    <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                  )}
+                  <span>
+                    Mood{' '}
+                    <strong>
+                      {selectedMoodFilter === '__no_mood__' ? 'No Mood Assigned' : selectedMoodFilter}
+                    </strong>
+                  </span>
+                </>
               )}
               {selectedSuitFilter && (
                 <>
-                  {selectedMoodFilter && (
+                  {(selectedDateFilter || selectedMoodFilter) && (
                     <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
                   )}
                   <span>
@@ -1672,7 +1740,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               )}
               {selectedTagFilter && (
                 <>
-                  {(selectedMoodFilter || selectedSuitFilter) && (
+                  {(selectedDateFilter || selectedMoodFilter || selectedSuitFilter) && (
                     <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
                   )}
                   <span>
@@ -1682,6 +1750,16 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {selectedDateFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedDateFilter(null)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/80 dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 hover:bg-[#f4efe4] dark:hover:bg-stone-800"
+                >
+                  <X className="w-3 h-3" />
+                  <span>Clear Date</span>
+                </button>
+              )}
               {selectedMoodFilter && (
                 <button
                   type="button"
@@ -1773,6 +1851,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                     setSelectedMoodFilter(null);
                     setSelectedSuitFilter(null);
                     setSelectedTagFilter(null);
+                    setSelectedDateFilter(null);
                   }}
                   className="px-5 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-mono hover:bg-amber-100/70 dark:hover:bg-stone-800"
                 >
@@ -1782,7 +1861,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             </div>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div ref={historyTimelineRef} className="space-y-4">
             {filteredReadings.map((entry) => {
               const isExpanded = expandedId === entry.id;
               const isEditingTags = editingTagsId === entry.id;
@@ -1790,7 +1869,8 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               return (
                 <article
                   key={entry.id}
-                  className="rounded-2xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 transition-colors shadow-sm dark:shadow-none"
+                  id={`reading-entry-${entry.id}`}
+                  className="scroll-mt-24 rounded-2xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 transition-colors shadow-sm dark:shadow-none"
                 >
                   {/* Entry Header Row */}
                   <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">

@@ -1,6 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { X, Share2, Copy, Check, Mail, Send, MessageCircle, ExternalLink, Link2 } from 'lucide-react';
+import {
+  X,
+  Share2,
+  Copy,
+  Check,
+  Mail,
+  Send,
+  MessageCircle,
+  ExternalLink,
+  Link2,
+  Instagram,
+  Download,
+} from 'lucide-react';
 import { copyTextToClipboard } from '../utils/readingPermalink';
+import { downloadShareFile, shareViaWebShareApi } from '../utils/dailyShareCard';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -8,6 +21,8 @@ interface ShareModalProps {
   title: string;
   shareText: string;
   shareUrl?: string;
+  instagramCaption?: string;
+  onGenerateShareImage?: () => Promise<File | null>;
 }
 
 export const ShareModal: React.FC<ShareModalProps> = ({
@@ -16,12 +31,22 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   title,
   shareText,
   shareUrl,
+  instagramCaption,
+  onGenerateShareImage,
 }) => {
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [isGeneratingMedia, setIsGeneratingMedia] = useState(false);
+  const [shareFeedback, setShareFeedback] = useState<{
+    message: string;
+    showInstagramLink?: boolean;
+  } | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setShareFeedback(null);
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -40,16 +65,78 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
-  const handleNativeShare = async () => {
-    if (!canNativeShare) return;
+  const resolveOptionalImage = async (): Promise<File | null> => {
+    if (!onGenerateShareImage) return null;
+    setIsGeneratingMedia(true);
     try {
-      await navigator.share({
-        title,
-        text: shareText,
-        url: resolvedUrl,
+      return await onGenerateShareImage();
+    } finally {
+      setIsGeneratingMedia(false);
+    }
+  };
+
+  const handleNativeShare = async () => {
+    const file = await resolveOptionalImage();
+    const outcome = await shareViaWebShareApi({
+      title,
+      text: shareText,
+      url: resolvedUrl,
+      files: file ? [file] : undefined,
+    });
+
+    if (outcome === 'shared') {
+      setShareFeedback({ message: 'Shared via your device share sheet.' });
+    } else if (outcome === 'unsupported') {
+      await copyTextToClipboard(`${shareText}\n\n${resolvedUrl}`);
+      setShareFeedback({
+        message: 'Native share sheet is unavailable here. Insight and link copied for sharing.',
       });
-    } catch {
-      // User cancelled native share sheet
+    }
+  };
+
+  const handleInstagramShare = async () => {
+    const caption = instagramCaption || `${shareText}\n\n${resolvedUrl}`;
+    const file = await resolveOptionalImage();
+
+    // Try Web Share API with PNG card file on supported mobile browsers
+    if (canNativeShare) {
+      const outcome = await shareViaWebShareApi({
+        title,
+        text: caption,
+        url: file ? undefined : resolvedUrl,
+        files: file ? [file] : undefined,
+      });
+
+      if (outcome === 'shared') {
+        setShareFeedback({ message: 'Opened device share sheet for Instagram.' });
+        return;
+      }
+      if (outcome === 'cancelled') {
+        return;
+      }
+    }
+
+    // Desktop / iframe fallback: download card PNG (if available) + copy Instagram caption
+    await copyTextToClipboard(caption);
+    if (file) {
+      downloadShareFile(file);
+      setShareFeedback({
+        message: 'Daily card PNG downloaded and Instagram caption copied to your clipboard.',
+        showInstagramLink: true,
+      });
+    } else {
+      setShareFeedback({
+        message: 'Instagram caption copied to your clipboard — paste it into your post or Story.',
+        showInstagramLink: true,
+      });
+    }
+  };
+
+  const handleDownloadCardGraphic = async () => {
+    const file = await resolveOptionalImage();
+    if (file) {
+      downloadShareFile(file);
+      setShareFeedback({ message: 'Saved daily card share image (PNG).' });
     }
   };
 
@@ -72,14 +159,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       icon: Share2,
     },
     {
-      name: 'WhatsApp',
-      href: `https://wa.me/?text=${encodedCombined}`,
-      icon: MessageCircle,
-    },
-    {
       name: 'Facebook',
       href: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}&quote=${encodedText}`,
       icon: ExternalLink,
+    },
+    {
+      name: 'WhatsApp',
+      href: `https://wa.me/?text=${encodedCombined}`,
+      icon: MessageCircle,
     },
     {
       name: 'LinkedIn',
@@ -104,14 +191,17 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       className="fixed inset-0 z-50 bg-stone-900/65 dark:bg-stone-950/85 backdrop-blur-md flex items-center justify-center p-4"
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg rounded-3xl bg-[#faf7f0] dark:bg-stone-900 border border-amber-800/25 dark:border-amber-500/40 p-6 sm:p-8 space-y-6 shadow-2xl text-stone-900 dark:text-amber-50"
+        className="relative w-full max-w-lg rounded-3xl bg-[#faf7f0] dark:bg-stone-900 border border-amber-800/25 dark:border-amber-500/40 p-6 sm:p-8 space-y-5 shadow-2xl text-stone-900 dark:text-amber-50 max-h-[92vh] overflow-y-auto"
       >
         <button
           type="button"
           onClick={onClose}
           aria-label="Close share modal"
-          className="absolute top-5 right-5 p-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 text-stone-600 dark:text-stone-400 hover:text-amber-900 dark:hover:text-amber-200 border border-amber-800/20 dark:border-amber-500/20"
+          className="absolute top-5 right-5 p-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 text-stone-600 dark:text-stone-400 hover:text-amber-900 dark:hover:text-amber-200 border border-amber-800/20 dark:border-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
         >
           <X className="w-4 h-4" />
         </button>
@@ -128,17 +218,27 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           <span className="text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400 block">
             Message Preview
           </span>
-          <p className="text-xs text-stone-800 dark:text-stone-200 font-light leading-relaxed whitespace-pre-line max-h-40 overflow-y-auto">
+          <p className="text-xs text-stone-800 dark:text-stone-200 font-light leading-relaxed whitespace-pre-line max-h-36 overflow-y-auto">
             {shareText}
           </p>
         </div>
 
-        {/* Direct Social Platform Links */}
+        {/* Direct Social Platform Actions (including Instagram) */}
         <div className="space-y-2.5">
           <span className="text-[11px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-300 block">
-            Choose Platform
+            Share to Social Media
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            <button
+              type="button"
+              onClick={() => void handleInstagramShare()}
+              disabled={isGeneratingMedia}
+              className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 hover:bg-[#f4efe4] dark:hover:bg-stone-800 text-xs font-mono text-stone-900 dark:text-amber-100 flex items-center justify-center gap-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60"
+            >
+              <Instagram className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span>Instagram</span>
+            </button>
+
             {socialPlatforms.map((platform) => {
               const Icon = platform.icon;
               return (
@@ -147,7 +247,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
                   href={platform.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 hover:bg-[#f4efe4] dark:hover:bg-stone-800 text-xs font-mono text-stone-900 dark:text-amber-100 flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                  className="px-3.5 py-2.5 rounded-xl bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 hover:bg-[#f4efe4] dark:hover:bg-stone-800 text-xs font-mono text-stone-900 dark:text-amber-100 flex items-center justify-center gap-2 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                 >
                   <Icon className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
                   <span>{platform.name}</span>
@@ -157,12 +257,33 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           </div>
         </div>
 
-        {/* Copy & Native Share Actions */}
+        {shareFeedback && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-700/25 dark:border-emerald-500/30 text-xs text-stone-800 dark:text-emerald-200 flex flex-wrap items-center justify-between gap-2"
+          >
+            <span>{shareFeedback.message}</span>
+            {shareFeedback.showInstagramLink && (
+              <a
+                href="https://www.instagram.com/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono font-semibold text-amber-800 dark:text-amber-300 underline underline-offset-2 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+              >
+                <span>Open Instagram</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
+          </div>
+        )}
+
+        {/* Copy, Card Image Download & Web Share API Actions */}
         <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-amber-800/15 dark:border-amber-500/15">
           <button
             type="button"
             onClick={() => void handleCopy()}
-            className="flex-1 py-2.5 px-4 rounded-full bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 dark:from-amber-500 dark:via-amber-400 dark:to-amber-500 text-white dark:text-stone-950 font-medium text-xs uppercase tracking-wider hover:brightness-110 flex items-center justify-center gap-2 whitespace-nowrap"
+            className="flex-1 py-2.5 px-4 rounded-full bg-gradient-to-r from-amber-600 via-amber-500 to-amber-600 dark:from-amber-500 dark:via-amber-400 dark:to-amber-500 text-white dark:text-stone-950 font-medium text-xs uppercase tracking-wider hover:brightness-110 flex items-center justify-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
             {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             <span>{copied ? 'Copied Insight!' : 'Copy Text & Link'}</span>
@@ -171,20 +292,37 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           <button
             type="button"
             onClick={() => void handleCopyLinkOnly()}
-            className="py-2.5 px-4 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 font-mono text-xs flex items-center justify-center gap-1.5 whitespace-nowrap"
+            className="py-2.5 px-4 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 font-mono text-xs flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
-            {linkCopied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Link2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />}
+            {linkCopied ? (
+              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <Link2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+            )}
             <span>{linkCopied ? 'Link Copied!' : 'Copy Permalink'}</span>
           </button>
+
+          {onGenerateShareImage && (
+            <button
+              type="button"
+              onClick={() => void handleDownloadCardGraphic()}
+              disabled={isGeneratingMedia}
+              className="py-2.5 px-4 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 font-mono text-xs flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60"
+            >
+              <Download className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+              <span>{isGeneratingMedia ? 'Preparing...' : 'Save PNG'}</span>
+            </button>
+          )}
 
           {canNativeShare && (
             <button
               type="button"
-              onClick={handleNativeShare}
-              className="py-2.5 px-5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 font-mono text-xs uppercase flex items-center justify-center gap-2 whitespace-nowrap"
+              onClick={() => void handleNativeShare()}
+              disabled={isGeneratingMedia}
+              className="py-2.5 px-5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100/70 dark:hover:bg-stone-800 font-mono text-xs uppercase flex items-center justify-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60"
             >
               <Share2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-              <span>Device Share</span>
+              <span>Web Share API</span>
             </button>
           )}
         </div>
