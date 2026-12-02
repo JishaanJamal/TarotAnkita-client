@@ -111,7 +111,7 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({
     const nextDeck = fisherYatesShuffleDeck(deckOrder);
     setDeckOrder(nextDeck);
     const chosen = nextDeck[0];
-    const isReversed = Math.random() < 0.25;
+    const isReversed = false;
     setPeekCard({ card: chosen, isReversed });
     setIsPeekRevealed(false);
     playShuffleSound();

@@ -156,7 +156,7 @@ export function getOrCreateDailyCard(userId?: string): {
 
   const randomIndex = Math.floor(Math.random() * TAROT_CARDS.length);
   const chosenCard = TAROT_CARDS[randomIndex];
-  const isReversed = Math.random() < 0.2;
+  const isReversed = false;
   const interpretation = buildDailyInterpretation(chosenCard, isReversed);
 
   const newDraw: DailyCardDraw = {

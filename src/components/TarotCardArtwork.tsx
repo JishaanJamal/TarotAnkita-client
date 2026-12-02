@@ -50,9 +50,7 @@ export const TarotCardArtwork: React.FC<TarotCardArtworkProps> = ({
       src={artworkUri}
       alt={isReversed ? `${alt} (Reversed)` : alt}
       draggable={false}
-      className={`w-full h-full object-cover select-none transition-transform duration-500 ${
-        isReversed ? 'rotate-180' : ''
-      } ${className}`}
+      className={`w-full h-full object-cover select-none transition-transform duration-500 ${className}`}
     />
   );
 };

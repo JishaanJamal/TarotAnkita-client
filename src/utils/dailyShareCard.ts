@@ -178,9 +178,6 @@ function drawFallbackCardEmblem(
   // Subtle celestial rings
   ctx.save();
   ctx.translate(cx, cy);
-  if (isReversed) {
-    ctx.rotate(Math.PI);
-  }
 
   ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
   ctx.lineWidth = 2;
@@ -308,13 +305,7 @@ export async function generateDailyDrawShareImage(
       const dx = cardX + (cardW - drawW) / 2;
       const dy = cardY + (cardH - drawH) / 2;
 
-      if (dailyDraw.isReversed) {
-        ctx.translate(cardX + cardW / 2, cardY + cardH / 2);
-        ctx.rotate(Math.PI);
-        ctx.drawImage(img, -drawW / 2, -drawH / 2, drawW, drawH);
-      } else {
-        ctx.drawImage(img, dx, dy, drawW, drawH);
-      }
+      ctx.drawImage(img, dx, dy, drawW, drawH);
     } catch {
       drawFallbackCardEmblem(ctx, cardX, cardY, cardW, cardH, card, dailyDraw.isReversed);
     }

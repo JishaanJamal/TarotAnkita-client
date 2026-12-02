@@ -27,6 +27,9 @@ interface ReadingAudioPlayerWidgetProps {
   audioTracksByEntryId: Record<string, SynthesizedReadingAudio>;
   activeEntryId: string | null;
   playRequestNonce: number;
+  activePlayingSource?: string | null;
+  onPlaybackStarted?: (sourceKey: string) => void;
+  onPlaybackStopped?: (sourceKey: string) => void;
   onSelectEntryId: (entryId: string) => void;
   onAudioSynthesized: (payload: SynthesizedAudioCallbackPayload) => void;
 }
@@ -36,6 +39,9 @@ export const ReadingAudioPlayerWidget: React.FC<ReadingAudioPlayerWidgetProps> =
   audioTracksByEntryId,
   activeEntryId,
   playRequestNonce,
+  activePlayingSource,
+  onPlaybackStarted,
+  onPlaybackStopped,
   onSelectEntryId,
   onAudioSynthesized,
 }) => {
@@ -133,6 +139,13 @@ export const ReadingAudioPlayerWidget: React.FC<ReadingAudioPlayerWidgetProps> =
       audioRef.current.muted = isMuted;
     }
   }, [isMuted]);
+
+  useEffect(() => {
+    if (activePlayingSource !== undefined && activePlayingSource !== 'global-player' && isPlaying) {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+    }
+  }, [activePlayingSource, isPlaying]);
 
   if (readingHistory.length === 0) {
     return null;
@@ -277,14 +290,22 @@ export const ReadingAudioPlayerWidget: React.FC<ReadingAudioPlayerWidgetProps> =
           }
           setCurrentTime(el.currentTime);
         }}
-        onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
+        onPlay={() => {
+          setIsPlaying(true);
+          onPlaybackStarted?.('global-player');
+        }}
+        onPause={() => {
+          setIsPlaying(false);
+          onPlaybackStopped?.('global-player');
+        }}
         onEnded={() => {
           setIsPlaying(false);
           setCurrentTime(0);
+          onPlaybackStopped?.('global-player');
         }}
         onError={() => {
           setIsPlaying(false);
+          onPlaybackStopped?.('global-player');
           setPlayerError('Unable to decode this audio file in the current browser.');
         }}
       />

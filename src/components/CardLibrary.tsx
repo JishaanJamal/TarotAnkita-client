@@ -640,7 +640,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
                     }`}
                   >
                     <RotateCw className="w-3 h-3" />
-                    <span>{isReversedPreview ? 'Reversed (180°)' : 'Upright'}</span>
+                    <span>{isReversedPreview ? 'Reversed Meaning' : 'Upright Meaning'}</span>
                   </button>
 
                   <button

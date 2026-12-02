@@ -60,6 +60,7 @@ import {
   SynthesizedAudioCallbackPayload,
 } from './ReadingAudioDownloadButton';
 import { ReadingAudioPlayerWidget } from './ReadingAudioPlayerWidget';
+import { ReadingEntryAudioPlayer } from './ReadingEntryAudioPlayer';
 import { SynthesizedReadingAudio } from '../utils/readingSpeech';
 import { MoodDistributionChart } from './MoodDistributionChart';
 import { EmotionalArcChart } from './EmotionalArcChart';
@@ -173,6 +174,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     Record<string, SynthesizedReadingAudio>
   >({});
   const [activeAudioEntryId, setActiveAudioEntryId] = useState<string | null>(null);
+  const [activePlayingSource, setActivePlayingSource] = useState<string | null>(null);
   const [audioPlayNonce, setAudioPlayNonce] = useState(0);
   const audioTracksRef = useRef<Record<string, SynthesizedReadingAudio>>({});
   const audioPlayerRef = useRef<HTMLDivElement | null>(null);
@@ -233,6 +235,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     setActiveAudioEntryId(entryId);
     setAudioPlayNonce((n) => n + 1);
     audioPlayerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, []);
+
+  const handlePlaybackStarted = useCallback((sourceKey: string) => {
+    setActivePlayingSource(sourceKey);
+  }, []);
+
+  const handlePlaybackStopped = useCallback((sourceKey: string) => {
+    setActivePlayingSource((prev) => (prev === sourceKey ? null : prev));
   }, []);
 
   useEffect(() => {
@@ -1802,6 +1812,9 @@ export const UserProfile: React.FC<UserProfileProps> = ({
               audioTracksByEntryId={audioTracksByEntryId}
               activeEntryId={activeAudioEntryId}
               playRequestNonce={audioPlayNonce}
+              activePlayingSource={activePlayingSource}
+              onPlaybackStarted={handlePlaybackStarted}
+              onPlaybackStopped={handlePlaybackStopped}
               onSelectEntryId={(entryId) => setActiveAudioEntryId(entryId)}
               onAudioSynthesized={handleAudioSynthesized}
             />
@@ -2017,6 +2030,17 @@ export const UserProfile: React.FC<UserProfileProps> = ({
                       </button>
                     </div>
                   </div>
+
+                  {/* Per-Reading Inline Audio Player */}
+                  <ReadingEntryAudioPlayer
+                    entry={entry}
+                    track={audioTracksByEntryId[entry.id]}
+                    activePlayingEntryId={activePlayingSource}
+                    isBottomEdge={!isEditingTags && !isExpanded}
+                    onPlaybackStarted={handlePlaybackStarted}
+                    onPlaybackStopped={handlePlaybackStopped}
+                    onAudioSynthesized={handleAudioSynthesized}
+                  />
 
                   {/* Inline Tag Editor Panel */}
                   {isEditingTags && (

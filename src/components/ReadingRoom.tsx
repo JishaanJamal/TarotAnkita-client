@@ -32,6 +32,7 @@ import { ShareModal } from './ShareModal';
 import { ReadingEntranceAnimation } from './ReadingEntranceAnimation';
 import { ReadingListenButton } from './ReadingListenButton';
 import { ReadingTagsEditor } from './ReadingTagsEditor';
+import { MoonPhaseDisplay } from './MoonPhaseDisplay';
 import { buildReadingPermalink } from '../utils/readingPermalink';
 import { publishSharedReading } from '../utils/firestoreService';
 import { motion, useReducedMotion } from 'motion/react';
@@ -63,7 +64,7 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
   const [selectedSpread, setSelectedSpread] = useState<SpreadConfig>(SPREADS[1]); // Default to 3-Card
   const [selectedMood, setSelectedMood] = useState<string>('Seeking Clarity');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [allowReversals, setAllowReversals] = useState<boolean>(true);
+  const [allowReversals, setAllowReversals] = useState<boolean>(false);
   const [question, setQuestion] = useState<string>('');
   const [drawnCards, setDrawnCards] = useState<DrawnCard[]>([]);
   const [revealedIndices, setRevealedIndices] = useState<number[]>([]);
@@ -374,6 +375,9 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
         </p>
       </div>
 
+      {/* Current Lunar Cycle & Practitioner Guidance */}
+      <MoonPhaseDisplay onApplyLunarPrompt={(prompt) => setQuestion(prompt)} />
+
       {/* Step 1: Spread & Intention Config */}
       <div className="p-6 sm:p-8 rounded-3xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/15 dark:border-amber-500/20 shadow-lg dark:shadow-none space-y-6">
         <div className="space-y-3">
@@ -462,7 +466,7 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
             }`}
           >
             <RotateCw className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-            <span>{allowReversals ? 'Reversals Enabled (Upright & Inverted)' : 'Upright Cards Only'}</span>
+            <span>{allowReversals ? 'Reversals Enabled (Reversed Meanings)' : 'Upright Cards Only'}</span>
           </button>
 
           <button
