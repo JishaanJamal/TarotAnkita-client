@@ -1,4 +1,5 @@
 import { DailyCardDraw, TarotCard } from '../types';
+import { generateTarotCardFrontDataUri } from './tarotCardFrontGenerator';
 
 export interface DailyDrawShareCopy {
   title: string;
@@ -69,7 +70,9 @@ function loadCorsImage(src: string, timeoutMs = 2800): Promise<HTMLImageElement 
     }
 
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (!src.startsWith('data:')) {
+      img.crossOrigin = 'anonymous';
+    }
     let settled = false;
 
     const timer = window.setTimeout(() => {
@@ -291,7 +294,15 @@ export async function generateDailyDrawShareImage(
   ctx.fill();
   ctx.restore();
 
-  const img = await loadCorsImage(card.image);
+  const frontSvgUri = generateTarotCardFrontDataUri({
+    id: card.id,
+    name: card.name,
+    number: card.number,
+    arcana: card.arcana,
+    suit: card.suit,
+    element: card.element,
+  });
+  const img = (await loadCorsImage(frontSvgUri)) || (await loadCorsImage(card.image));
 
   ctx.save();
   drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, 24);

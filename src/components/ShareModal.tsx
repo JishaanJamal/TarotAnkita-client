@@ -37,6 +37,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [isGeneratingMedia, setIsGeneratingMedia] = useState(false);
+  const [previewImageFile, setPreviewImageFile] = useState<File | null>(null);
+  const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<{
     message: string;
     showInstagramLink?: boolean;
@@ -54,6 +56,51 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
+  const generateShareImageRef = React.useRef(onGenerateShareImage);
+  generateShareImageRef.current = onGenerateShareImage;
+  const hasImageGenerator = Boolean(onGenerateShareImage);
+
+  useEffect(() => {
+    if (!isOpen || !hasImageGenerator) {
+      setPreviewImageFile(null);
+      setPreviewImageUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      return;
+    }
+
+    const generator = generateShareImageRef.current;
+    if (!generator) return;
+
+    let cancelled = false;
+    let createdUrl: string | null = null;
+    setIsGeneratingMedia(true);
+
+    generator()
+      .then((file) => {
+        if (cancelled) return;
+        setPreviewImageFile(file);
+        if (file) {
+          createdUrl = URL.createObjectURL(file);
+          setPreviewImageUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev);
+            return createdUrl;
+          });
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setIsGeneratingMedia(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (createdUrl) {
+        URL.revokeObjectURL(createdUrl);
+      }
+    };
+  }, [isOpen, hasImageGenerator, title, shareText]);
+
   if (!isOpen) return null;
 
   const resolvedUrl =
@@ -66,10 +113,13 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const resolveOptionalImage = async (): Promise<File | null> => {
+    if (previewImageFile) return previewImageFile;
     if (!onGenerateShareImage) return null;
     setIsGeneratingMedia(true);
     try {
-      return await onGenerateShareImage();
+      const file = await onGenerateShareImage();
+      setPreviewImageFile(file);
+      return file;
     } finally {
       setIsGeneratingMedia(false);
     }
@@ -213,14 +263,65 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           <h3 className="font-serif text-2xl font-normal text-stone-900 dark:text-amber-100">{title}</h3>
         </div>
 
-        {/* Share Message Preview */}
-        <div className="p-4 rounded-2xl bg-[#f4efe4] dark:bg-stone-950/90 border border-amber-800/15 dark:border-amber-500/20 space-y-2">
-          <span className="text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400 block">
-            Message Preview
-          </span>
-          <p className="text-xs text-stone-800 dark:text-stone-200 font-light leading-relaxed whitespace-pre-line max-h-36 overflow-y-auto">
-            {shareText}
-          </p>
+        {/* Generated Card Image + Message + Permalink Preview */}
+        <div className="p-4 rounded-2xl bg-[#f4efe4] dark:bg-stone-950/90 border border-amber-800/15 dark:border-amber-500/20 space-y-3">
+          {onGenerateShareImage && (
+            <div className="flex items-center gap-4 pb-3 border-b border-amber-800/10 dark:border-amber-500/15">
+              <div className="w-20 aspect-[4/5] rounded-xl overflow-hidden border border-amber-700/30 dark:border-amber-500/35 bg-stone-950 shrink-0 flex items-center justify-center">
+                {previewImageUrl ? (
+                  <img
+                    src={previewImageUrl}
+                    alt={`${title} shareable card graphic`}
+                    className="w-full h-full object-cover"
+                  />
+                ) : (
+                  <span className="text-[10px] font-mono text-amber-300 text-center px-1">
+                    {isGeneratingMedia ? 'Rendering...' : 'Card PNG'}
+                  </span>
+                )}
+              </div>
+              <div className="space-y-1 min-w-0 flex-1">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-300 block">
+                  Shareable Card Image
+                </span>
+                <p className="text-xs text-stone-700 dark:text-stone-300 font-light leading-relaxed">
+                  High-resolution 1080×1350 card graphic ready for Instagram, Stories, or saving to your device.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-1.5">
+            <span className="text-[11px] font-mono uppercase tracking-wider text-stone-600 dark:text-stone-400 block">
+              Message Preview
+            </span>
+            <p className="text-xs text-stone-800 dark:text-stone-200 font-light leading-relaxed whitespace-pre-line max-h-32 overflow-y-auto">
+              {shareText}
+            </p>
+          </div>
+
+          <div className="pt-2 border-t border-amber-800/10 dark:border-amber-500/15 flex items-center gap-2">
+            <input
+              type="text"
+              readOnly
+              value={resolvedUrl}
+              aria-label="Shareable link URL"
+              onClick={(e) => e.currentTarget.select()}
+              className="flex-1 min-w-0 px-3 py-1.5 rounded-lg bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 text-[11px] font-mono text-stone-700 dark:text-stone-300 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+            <button
+              type="button"
+              onClick={() => void handleCopyLinkOnly()}
+              className="px-3 py-1.5 rounded-lg bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 text-[11px] font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-stone-800 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              {linkCopied ? (
+                <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+              ) : (
+                <Link2 className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+              )}
+              <span>{linkCopied ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Direct Social Platform Actions (including Instagram) */}

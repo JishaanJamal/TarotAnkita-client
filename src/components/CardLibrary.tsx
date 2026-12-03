@@ -26,6 +26,7 @@ import {
   StaffRoleType,
   PrivilegedCardLore,
 } from '../types';
+import { TarotCardArtwork } from './TarotCardArtwork';
 import { TarotCardFlip } from './TarotCardFlip';
 import { CardComparisonModal } from './CardComparisonModal';
 import { SUGGESTED_COMPARE_PAIRS } from '../utils/cardComparison';
@@ -361,11 +362,19 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
                   {slotCard ? (
                     <>
                       <div className="flex items-center gap-3 min-w-0">
-                        <img
-                          src={slotCard.image}
-                          alt={slotCard.name}
-                          className="w-10 h-16 object-cover rounded-lg border border-amber-700/30 shrink-0"
-                        />
+                        <div className="w-10 h-16 rounded-lg overflow-hidden border border-amber-700/30 shrink-0 bg-stone-950">
+                          <TarotCardArtwork
+                            src={slotCard.image}
+                            alt={slotCard.name}
+                            cardId={slotCard.id}
+                            cardName={slotCard.name}
+                            number={slotCard.number}
+                            arcana={slotCard.arcana}
+                            suit={slotCard.suit}
+                            element={slotCard.element}
+                            compact
+                          />
+                        </div>
                         <div className="min-w-0">
                           <span className="text-[10px] font-mono uppercase tracking-widest text-amber-700 dark:text-amber-400 block">
                             {slotName}
