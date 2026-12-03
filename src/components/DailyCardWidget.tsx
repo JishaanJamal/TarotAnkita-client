@@ -17,11 +17,15 @@ import {
   Link2,
   Download,
   Hand,
+  Quote,
+  Copy,
+  CalendarDays,
 } from 'lucide-react';
 import { DailyCardDraw, PrivilegedCardLore, ReadingHistoryEntry, StaffRoleType, TarotCard } from '../types';
-import { formatReadableDate } from '../utils/tarotStorage';
+import { formatReadableDate, saveDailyAffirmationByDate } from '../utils/tarotStorage';
 import { buildReadingPermalink, copyTextToClipboard } from '../utils/readingPermalink';
 import { publishSharedReading } from '../utils/firestoreService';
+import { getLunarCycleSnapshot } from '../utils/lunarCycle';
 import {
   buildDailyDrawShareCopy,
   downloadShareFile,
@@ -40,10 +44,20 @@ interface DailyCardWidgetProps {
   verifiedUserId?: string;
   privilegedLore?: PrivilegedCardLore;
   onNavigateTab: (tab: string) => void;
+  onOpenDailyArchive?: () => void;
 }
 
 const DAILY_DISMISS_STORAGE_PREFIX = 'ankita_daily_card_dismissed_v1_';
 const DAILY_REVEAL_STORAGE_PREFIX = 'ankita_daily_card_revealed_v1_';
+const DAILY_AFFIRMATION_STORAGE_PREFIX = 'ankita_daily_card_affirmation_v1_';
+
+interface CachedDailyAffirmation {
+  date: string;
+  cardId: string;
+  isReversed: boolean;
+  affirmation: string;
+  cardContext?: string;
+}
 
 function readStoredDate(storageKey: string): string | null {
   try {
@@ -65,6 +79,49 @@ function writeStoredDate(storageKey: string, dateStr: string | null): void {
   }
 }
 
+function readCachedDailyAffirmation(
+  storageKey: string,
+  date: string,
+  cardId: string,
+  isReversed: boolean
+): { affirmation: string; cardContext: string | null } | null {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedDailyAffirmation>;
+    if (
+      parsed &&
+      parsed.date === date &&
+      parsed.cardId === cardId &&
+      Boolean(parsed.isReversed) === isReversed &&
+      typeof parsed.affirmation === 'string' &&
+      parsed.affirmation.trim()
+    ) {
+      return {
+        affirmation: parsed.affirmation.trim(),
+        cardContext:
+          typeof parsed.cardContext === 'string' && parsed.cardContext.trim()
+            ? parsed.cardContext.trim()
+            : null,
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedDailyAffirmation(
+  storageKey: string,
+  entry: CachedDailyAffirmation
+): void {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(entry));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
   dailyDraw,
   card,
@@ -74,6 +131,7 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
   verifiedUserId,
   privilegedLore,
   onNavigateTab,
+  onOpenDailyArchive,
 }) => {
   const revealStorageKey = `${DAILY_REVEAL_STORAGE_PREFIX}${verifiedUserId || 'guest'}`;
   const [isRevealed, setIsRevealed] = useState<boolean>(() => {
@@ -120,6 +178,28 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
     lock: 'none',
   });
 
+  const affirmationStorageKey = `${DAILY_AFFIRMATION_STORAGE_PREFIX}${verifiedUserId || 'guest'}`;
+  const initialCachedAffirmation =
+    dailyDraw && card
+      ? readCachedDailyAffirmation(
+          affirmationStorageKey,
+          dailyDraw.date,
+          card.id,
+          dailyDraw.isReversed
+        )
+      : null;
+
+  const [affirmation, setAffirmation] = useState<string | null>(
+    initialCachedAffirmation?.affirmation ?? null
+  );
+  const [affirmationContext, setAffirmationContext] = useState<string | null>(
+    initialCachedAffirmation?.cardContext ?? null
+  );
+  const [copiedAffirmation, setCopiedAffirmation] = useState(false);
+  const [isLoadingAffirmation, setIsLoadingAffirmation] = useState(false);
+  const [affirmationError, setAffirmationError] = useState<string | null>(null);
+  const affirmationControllerRef = useRef<AbortController | null>(null);
+
   const entryId = dailyDraw ? `daily_${dailyDraw.date}` : '';
 
   useEffect(() => {
@@ -127,6 +207,9 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
       setIsDismissed(false);
       setIsRevealed(false);
       setIsFlippedToBack(true);
+      setAffirmation(null);
+      setAffirmationContext(null);
+      setAffirmationError(null);
       return;
     }
     const revealedToday = readStoredDate(revealStorageKey) === dailyDraw.date;
@@ -137,6 +220,112 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
     setDismissAnimatingDir(0);
     setIsDraggingSwipe(false);
   }, [dailyDraw, dismissStorageKey, revealStorageKey]);
+
+  const fetchDailyAffirmation = async (
+    options?: { previousAffirmation?: string; signal?: AbortSignal }
+  ) => {
+    if (!dailyDraw || !card) return;
+    setIsLoadingAffirmation(true);
+    setAffirmationError(null);
+
+    try {
+      const lunarSnapshot = getLunarCycleSnapshot();
+      const response = await fetch('/api/daily-affirmation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: options?.signal,
+        body: JSON.stringify({
+          cardName: card.name,
+          isReversed: dailyDraw.isReversed,
+          arcana: card.arcana,
+          suit: card.suit,
+          element: card.element,
+          keywords: card.keywords,
+          meaning: dailyDraw.isReversed ? card.reversedMeaning : card.uprightMeaning,
+          interpretation: dailyDraw.interpretation,
+          lunarPhase: lunarSnapshot.phaseName,
+          lunarGuidance: lunarSnapshot.tarotArchetype,
+          date: dailyDraw.date,
+          previousAffirmation: options?.previousAffirmation,
+        }),
+      });
+
+      const data = (await response.json().catch(() => ({}))) as {
+        affirmation?: string;
+        cardContext?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !data.affirmation) {
+        throw new Error(data.error || 'Unable to generate daily tarot affirmation right now.');
+      }
+
+      const cleaned = data.affirmation.trim();
+      const cleanedContext =
+        typeof data.cardContext === 'string' && data.cardContext.trim()
+          ? data.cardContext.trim()
+          : null;
+      setAffirmation(cleaned);
+      setAffirmationContext(cleanedContext);
+      writeCachedDailyAffirmation(affirmationStorageKey, {
+        date: dailyDraw.date,
+        cardId: card.id,
+        isReversed: dailyDraw.isReversed,
+        affirmation: cleaned,
+        cardContext: cleanedContext || undefined,
+      });
+      saveDailyAffirmationByDate(verifiedUserId, dailyDraw.date, {
+        cardId: card.id,
+        isReversed: dailyDraw.isReversed,
+        affirmation: cleaned,
+        cardContext: cleanedContext || undefined,
+      });
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      setAffirmationError(
+        err?.message || 'Unable to generate daily tarot affirmation right now.'
+      );
+    } finally {
+      if (!options?.signal?.aborted) {
+        setIsLoadingAffirmation(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (!dailyDraw || !card) return;
+
+    const cached = readCachedDailyAffirmation(
+      affirmationStorageKey,
+      dailyDraw.date,
+      card.id,
+      dailyDraw.isReversed
+    );
+    if (cached) {
+      setAffirmation(cached.affirmation);
+      setAffirmationContext(cached.cardContext);
+      setAffirmationError(null);
+      setIsLoadingAffirmation(false);
+      saveDailyAffirmationByDate(verifiedUserId, dailyDraw.date, {
+        cardId: card.id,
+        isReversed: dailyDraw.isReversed,
+        affirmation: cached.affirmation,
+        cardContext: cached.cardContext || undefined,
+      });
+      return;
+    }
+
+    affirmationControllerRef.current?.abort();
+    const controller = new AbortController();
+    affirmationControllerRef.current = controller;
+    setAffirmation(null);
+    setAffirmationContext(null);
+    void fetchDailyAffirmation({ signal: controller.signal });
+
+    return () => {
+      controller.abort();
+    };
+  }, [dailyDraw?.date, card?.id, dailyDraw?.isReversed, affirmationStorageKey]);
 
   useEffect(() => {
     if (!dailyDraw || !card) return;
@@ -164,6 +353,7 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
 
   useEffect(() => {
     return () => {
+      affirmationControllerRef.current?.abort();
       if (statusTimerRef.current !== null) {
         window.clearTimeout(statusTimerRef.current);
       }
@@ -198,10 +388,16 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
   };
 
   const activeShareUrl = resolvedShareUrl || buildReadingPermalink(dailyEntry, verifiedUserId);
-  const shareCopy = buildDailyDrawShareCopy(dailyDraw, card, activeShareUrl, formattedDate);
+  const shareCopy = buildDailyDrawShareCopy(
+    dailyDraw,
+    card,
+    activeShareUrl,
+    formattedDate,
+    affirmation
+  );
   const dailyShareText = `My Daily Card from the Ankita Swami Tarot Deck (${formattedDate}): ${card.name} (${
     dailyDraw.isReversed ? 'Reversed' : 'Upright'
-  })\n\n${dailyDraw.interpretation}`;
+  })\n\n${dailyDraw.interpretation}${affirmation ? `\n\nDaily Affirmation: "${affirmation}"` : ''}`;
 
   const arcanaLabel =
     card.arcana === 'major'
@@ -365,7 +561,7 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
   };
 
   const handleGenerateDailyShareFile = async (): Promise<File | null> => {
-    return generateDailyDrawShareImage(dailyDraw, card, formattedDate);
+    return generateDailyDrawShareImage(dailyDraw, card, formattedDate, affirmation);
   };
 
   const handleWebShareDailyDraw = async () => {
@@ -373,7 +569,7 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
     setIsSharing(true);
     try {
       const url = await resolveDailyPermalink();
-      const freshCopy = buildDailyDrawShareCopy(dailyDraw, card, url, formattedDate);
+      const freshCopy = buildDailyDrawShareCopy(dailyDraw, card, url, formattedDate, affirmation);
       const cardImageFile = await handleGenerateDailyShareFile();
 
       const outcome = await shareViaWebShareApi({
@@ -398,7 +594,7 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
     setIsSharing(true);
     try {
       const url = await resolveDailyPermalink();
-      const freshCopy = buildDailyDrawShareCopy(dailyDraw, card, url, formattedDate);
+      const freshCopy = buildDailyDrawShareCopy(dailyDraw, card, url, formattedDate, affirmation);
       const cardImageFile = await handleGenerateDailyShareFile();
 
       const outcome = await shareViaWebShareApi({
@@ -633,6 +829,17 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
 
                   <button
                     type="button"
+                    onClick={() =>
+                      onOpenDailyArchive ? onOpenDailyArchive() : onNavigateTab('profile')
+                    }
+                    className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-stone-800 dark:hover:text-amber-100 font-medium text-xs tracking-wider uppercase transition-all flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <CalendarDays className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                    <span>Daily Archive</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => onNavigateTab('profile')}
                     className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-stone-800 dark:hover:text-amber-100 font-medium text-xs tracking-wider uppercase transition-all flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                   >
@@ -693,6 +900,105 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
                     </p>
                   </div>
 
+                  {/* Gemini Daily Tarot Affirmation */}
+                  <div className="p-4 sm:p-5 rounded-2xl bg-[#f4efe4]/90 dark:bg-stone-950/80 border border-amber-800/15 dark:border-amber-500/25 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                        <Quote className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                        <span>Daily Tarot Affirmation</span>
+                      </h3>
+
+                      <div className="flex items-center gap-1.5">
+                        {affirmation && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void copyTextToClipboard(`"${affirmation}"`).then((ok) => {
+                                if (ok) {
+                                  setCopiedAffirmation(true);
+                                  window.setTimeout(() => setCopiedAffirmation(false), 2000);
+                                }
+                              });
+                            }}
+                            aria-label="Copy daily tarot affirmation"
+                            className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-white/80 dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 text-[11px] font-mono text-stone-800 dark:text-stone-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                          >
+                            {copiedAffirmation ? (
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+                            )}
+                            <span>{copiedAffirmation ? 'Copied' : 'Copy'}</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            affirmationControllerRef.current?.abort();
+                            const controller = new AbortController();
+                            affirmationControllerRef.current = controller;
+                            void fetchDailyAffirmation({
+                              previousAffirmation: affirmation || undefined,
+                              signal: controller.signal,
+                            });
+                          }}
+                          disabled={isLoadingAffirmation}
+                          aria-label="Generate a new daily tarot affirmation"
+                          className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-white/80 dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 hover:border-amber-700 dark:hover:border-amber-400 text-[11px] font-mono text-amber-900 dark:text-amber-200 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 disabled:opacity-60"
+                        >
+                          <RefreshCw
+                            className={`w-3 h-3 text-amber-700 dark:text-amber-400 ${
+                              isLoadingAffirmation ? 'animate-spin' : ''
+                            }`}
+                          />
+                          <span>{isLoadingAffirmation ? 'Crafting...' : 'New Affirmation'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isLoadingAffirmation && !affirmation ? (
+                      <div className="space-y-2 py-0.5" aria-live="polite">
+                        <div className="h-5 w-4/5 rounded bg-amber-800/10 dark:bg-amber-500/10 animate-pulse" />
+                        <p className="text-xs font-mono text-stone-500 dark:text-stone-400">
+                          Distilling a personal affirmation from {card.name}...
+                        </p>
+                      </div>
+                    ) : affirmationError && !affirmation ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-rose-700 dark:text-rose-300">
+                        <span>{affirmationError}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            affirmationControllerRef.current?.abort();
+                            const controller = new AbortController();
+                            affirmationControllerRef.current = controller;
+                            void fetchDailyAffirmation({ signal: controller.signal });
+                          }}
+                          className="min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg bg-white/80 dark:bg-stone-900 border border-rose-700/25 dark:border-rose-400/30 font-mono text-xs text-rose-800 dark:text-rose-200 hover:bg-rose-500/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                        >
+                          Try Again
+                        </button>
+                      </div>
+                    ) : affirmation ? (
+                      <div className="space-y-1.5">
+                        <blockquote className="font-serif italic text-lg sm:text-xl leading-snug text-stone-900 dark:text-amber-100 text-pretty">
+                          &ldquo;{affirmation}&rdquo;
+                        </blockquote>
+                        {affirmationContext && (
+                          <p className="text-xs text-stone-600 dark:text-stone-400 font-light leading-relaxed">
+                            {affirmationContext}
+                          </p>
+                        )}
+                        {affirmationError && (
+                          <p className="text-xs text-rose-700 dark:text-rose-300">
+                            {affirmationError}
+                          </p>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+
                   {isStaff && privilegedLore ? (
                     <div className="pt-3 border-t border-amber-800/15 dark:border-amber-500/15 space-y-3">
                       <div className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
@@ -735,6 +1041,17 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
                     >
                       <Compass className="w-3.5 h-3.5" />
                       <span>Explore Full Spread</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenDailyArchive ? onOpenDailyArchive() : onNavigateTab('profile')
+                      }
+                      className="min-h-[44px] px-5 py-2.5 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-stone-800 dark:hover:text-amber-100 font-medium text-xs tracking-wider uppercase transition-all flex items-center gap-2 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                    >
+                      <CalendarDays className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+                      <span>Daily Archive</span>
                     </button>
 
                     <button

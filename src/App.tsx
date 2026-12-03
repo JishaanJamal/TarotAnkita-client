@@ -123,12 +123,25 @@ export default function App() {
   const [isLoadingSharedReading, setIsLoadingSharedReading] = useState<boolean>(false);
   const [sharedReadingError, setSharedReadingError] = useState<string | null>(null);
   const [permalinkDismissed, setPermalinkDismissed] = useState<boolean>(false);
+  const [profileSectionRequest, setProfileSectionRequest] = useState<{
+    section: 'overview' | 'daily-archive' | 'journaling';
+    nonce: number;
+  } | null>(null);
 
   const activeCardBackImage =
     CARD_BACK_THEMES.find((t) => t.id === selectedThemeId)?.image || CARD_BACK_THEMES[0].image;
 
   const handleSetActiveTab = useCallback((tab: string) => {
     setActiveTabState(tab);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleOpenDailyArchive = useCallback(() => {
+    setProfileSectionRequest((prev) => ({
+      section: 'daily-archive',
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    setActiveTabState('profile');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
@@ -805,6 +818,7 @@ export default function App() {
                   verifiedUserId={user?.isLoggedIn && user?.emailVerified ? user.id : undefined}
                   privilegedLore={dailyCard ? cardLoreMap[dailyCard.id] : undefined}
                   onNavigateTab={handleSetActiveTab}
+                  onOpenDailyArchive={handleOpenDailyArchive}
                 />
                 <DeckOverview
                   onAddToCart={handleAddToCart}
@@ -907,6 +921,7 @@ export default function App() {
                 onLogout={() => {
                   void handleLogout();
                 }}
+                requestedSection={profileSectionRequest}
               />
             )}
           </main>

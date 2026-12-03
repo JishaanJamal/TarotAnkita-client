@@ -321,6 +321,131 @@ Structure your output in structured JSON matching this schema:
     }
   });
 
+  // API Route for Short Daily Tarot Affirmation Grounded in Card Meaning
+  app.post('/api/daily-affirmation', async (req: Request, res: Response) => {
+    try {
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured in AI Studio Settings > Secrets.',
+        });
+        return;
+      }
+
+      const {
+        cardName,
+        isReversed,
+        arcana,
+        suit,
+        element,
+        keywords,
+        meaning,
+        interpretation,
+        lunarPhase,
+        lunarGuidance,
+        date,
+        previousAffirmation,
+      } = req.body ?? {};
+
+      if (typeof cardName !== 'string' || !cardName.trim()) {
+        res.status(400).json({ error: 'cardName is required to generate a daily affirmation.' });
+        return;
+      }
+
+      const safeCardName = cardName.trim().slice(0, 120);
+      const orientation = isReversed ? 'Reversed' : 'Upright';
+      const safeArcana = typeof arcana === 'string' ? arcana.trim().slice(0, 20) : '';
+      const safeSuit = typeof suit === 'string' ? suit.trim().slice(0, 30) : '';
+      const safeElement = typeof element === 'string' ? element.trim().slice(0, 40) : '';
+      const safeKeywords = Array.isArray(keywords)
+        ? keywords
+            .filter((k: unknown): k is string => typeof k === 'string')
+            .slice(0, 6)
+            .map((k: string) => k.trim().slice(0, 40))
+            .filter(Boolean)
+        : [];
+      const safeMeaning =
+        typeof meaning === 'string' && meaning.trim() ? meaning.trim().slice(0, 600) : '';
+      const safeInterpretation =
+        typeof interpretation === 'string' && interpretation.trim()
+          ? interpretation.trim().slice(0, 800)
+          : '';
+      const safeLunarPhase =
+        typeof lunarPhase === 'string' && lunarPhase.trim() ? lunarPhase.trim().slice(0, 60) : '';
+      const safeLunarGuidance =
+        typeof lunarGuidance === 'string' && lunarGuidance.trim()
+          ? lunarGuidance.trim().slice(0, 240)
+          : '';
+      const safeDate =
+        typeof date === 'string' && date.trim() ? date.trim().slice(0, 30) : 'Today';
+      const safePrevious =
+        typeof previousAffirmation === 'string' && previousAffirmation.trim()
+          ? previousAffirmation.trim().slice(0, 240)
+          : '';
+
+      const prompt = `Craft a single, unique, grounded daily tarot affirmation for ${safeDate} based on this card draw and celestial context:
+
+Card: ${safeCardName} (${orientation})
+${safeArcana ? `Arcana: ${safeArcana}${safeSuit ? ` · Suit: ${safeSuit}` : ''}\n` : ''}${safeElement ? `Element: ${safeElement}\n` : ''}${safeKeywords.length > 0 ? `Keywords: ${safeKeywords.join(', ')}\n` : ''}${safeMeaning ? `Core Card Meaning: ${safeMeaning}\n` : ''}${safeInterpretation ? `Daily Reading Context: ${safeInterpretation}\n` : ''}${safeLunarPhase ? `Lunar Phase: ${safeLunarPhase}${safeLunarGuidance ? ` (${safeLunarGuidance})` : ''}\n` : ''}${safePrevious ? `Do not repeat or closely paraphrase this previous affirmation: "${safePrevious}"\n` : ''}
+Requirements:
+- affirmation: Write exactly ONE concise, memorable first-person sentence ("I..." or "Today, I...") between 8 and 22 words. Draw imagery and intention directly from ${safeCardName}'s ${orientation.toLowerCase()} meaning, keywords, and lunar context without simply restating the card title. Keep the tone warm, calm, grounded, and empowering—never cliché, fatalistic, or wrapped in quotation marks.
+- cardContext: Write ONE brief grounding sentence (10-20 words) explaining how this affirmation channels ${safeCardName}'s ${orientation.toLowerCase()} energy${safeLunarPhase ? ` under the ${safeLunarPhase}` : ''}.`;
+
+      const response = await generateContentWithRetry(ai, {
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            'You are Ankita Swami, creator of the 78-card Ankita Swami Tarot Deck. Compose brief, luminous, emotionally grounded first-person daily affirmations distilled from a card’s symbolic meaning and lunar timing.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              affirmation: {
+                type: Type.STRING,
+                description:
+                  'One concise first-person daily tarot affirmation sentence (8-22 words) rooted in the card meaning.',
+              },
+              cardContext: {
+                type: Type.STRING,
+                description:
+                  'One short grounding sentence (10-20 words) connecting the affirmation to today’s card meaning and lunar phase.',
+              },
+            },
+            required: ['affirmation', 'cardContext'],
+          },
+        },
+      });
+
+      const parsed = extractSafeJson(response.text || '{}');
+      const rawAffirmation =
+        typeof parsed.affirmation === 'string' ? parsed.affirmation.trim() : '';
+      const affirmation = rawAffirmation.replace(/^["“]+|["”]+$/g, '').trim();
+      const rawContext =
+        typeof parsed.cardContext === 'string' ? parsed.cardContext.trim() : '';
+      const cardContext = rawContext.replace(/^["“]+|["”]+$/g, '').trim();
+
+      if (!affirmation) {
+        res.status(502).json({ error: 'Received an empty affirmation response from the model.' });
+        return;
+      }
+
+      res.json({
+        affirmation,
+        cardContext: cardContext || undefined,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      console.error('Error in /api/daily-affirmation:', err);
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to generate daily tarot affirmation at this moment.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
+    }
+  });
+
   // API Route for Live Google Web Search on a Tarot Card
   app.post('/api/card-web-search', async (req: Request, res: Response) => {
     try {

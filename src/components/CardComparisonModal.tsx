@@ -3,7 +3,9 @@ import {
   AlertCircle,
   ArrowLeftRight,
   Compass,
+  Eye,
   Flame,
+  Heart,
   Lock,
   Moon,
   RefreshCw,
@@ -17,7 +19,11 @@ import {
 import { PrivilegedCardLore, StaffRoleType, TarotCard } from '../types';
 import { TAROT_CARDS } from '../data/tarotCards';
 import { TarotCardFlip } from './TarotCardFlip';
-import { analyzeCardPair, resolveCardElement } from '../utils/cardComparison';
+import {
+  analyzeCardPair,
+  getCardImageryAndSymbolism,
+  resolveCardElement,
+} from '../utils/cardComparison';
 
 interface CardComparisonModalProps {
   cardA: TarotCard;
@@ -27,6 +33,8 @@ interface CardComparisonModalProps {
   isStaff: boolean;
   staffRole: StaffRoleType | null;
   cardLoreMap: Record<string, PrivilegedCardLore>;
+  favoriteCardIds?: string[];
+  onToggleFavorite?: (cardId: string) => void;
   onSelectCardA: (card: TarotCard) => void;
   onSelectCardB: (card: TarotCard) => void;
   onSwapCards: () => void;
@@ -71,6 +79,8 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
   isStaff,
   staffRole,
   cardLoreMap,
+  favoriteCardIds = [],
+  onToggleFavorite,
   onSelectCardA,
   onSelectCardB,
   onSwapCards,
@@ -80,10 +90,20 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
   const [reversedB, setReversedB] = useState(false);
   const [flippedBackA, setFlippedBackA] = useState(false);
   const [flippedBackB, setFlippedBackB] = useState(false);
+  const [isLargeArtwork, setIsLargeArtwork] = useState(false);
 
   const [isSynthesizingAi, setIsSynthesizingAi] = useState(false);
   const [aiComparison, setAiComparison] = useState<AiComparisonResult | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+
+  const favoriteSet = useMemo(() => new Set(favoriteCardIds), [favoriteCardIds]);
+  const favoriteCards = useMemo(
+    () =>
+      favoriteCardIds
+        .map((id) => TAROT_CARDS.find((c) => c.id === id))
+        .filter((c): c is TarotCard => Boolean(c)),
+    [favoriteCardIds]
+  );
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -180,15 +200,35 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
   ) => {
     const sharedSet = new Set(analysis.sharedKeywords.map((k) => k.toLowerCase()));
     const element = resolveCardElement(card);
+    const visualProfile = getCardImageryAndSymbolism(card);
+    const isFav = favoriteSet.has(card.id);
 
     return (
       <div className="rounded-2xl bg-white/95 dark:bg-stone-950/85 border border-amber-800/15 dark:border-amber-500/25 p-5 space-y-5 flex flex-col">
         {/* Slot Header + Quick Switcher */}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 font-semibold">
-              {slotLabel}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 font-semibold">
+                {slotLabel}
+              </span>
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={() => onToggleFavorite(card.id)}
+                  aria-pressed={isFav}
+                  aria-label={isFav ? `Remove ${card.name} from favorites` : `Save ${card.name} to favorites`}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-mono inline-flex items-center gap-1 border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                    isFav
+                      ? 'bg-rose-500/15 border-rose-600/35 text-rose-700 dark:text-rose-300'
+                      : 'bg-[#f4efe4] dark:bg-stone-900 border-amber-800/15 dark:border-amber-500/20 text-stone-600 dark:text-stone-400 hover:text-rose-700 dark:hover:text-rose-300'
+                  }`}
+                >
+                  <Heart className={`w-3 h-3 ${isFav ? 'fill-current' : ''}`} />
+                  <span>{isFav ? 'Favorited' : 'Favorite'}</span>
+                </button>
+              )}
+            </div>
             <span className="text-[11px] font-mono text-stone-600 dark:text-stone-400">
               {card.arcana === 'major'
                 ? `Major · #${card.number}`
@@ -206,6 +246,20 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
             aria-label={`Select ${slotLabel}`}
             className="w-full px-3 py-2 rounded-xl bg-[#f4efe4] dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/30 font-serif text-base text-stone-900 dark:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
           >
+            {favoriteCards.length > 0 && (
+              <optgroup label="Favorite Cards">
+                {favoriteCards.map((candidate) => (
+                  <option
+                    key={`fav-${candidate.id}`}
+                    value={candidate.id}
+                    disabled={candidate.id === otherCardId}
+                  >
+                    ★ {candidate.name}
+                    {candidate.id === otherCardId ? ' (Selected in other slot)' : ''}
+                  </option>
+                ))}
+              </optgroup>
+            )}
             {GROUPED_CARDS.map((group) => (
               <optgroup key={group.label} label={group.label}>
                 {group.cards.map((candidate) => (
@@ -224,7 +278,13 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
         </div>
 
         {/* Visual Card + Controls */}
-        <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
+        <div
+          className={`flex gap-4 ${
+            isLargeArtwork
+              ? 'flex-col items-center text-center sm:text-left'
+              : 'flex-col sm:flex-row items-center sm:items-start'
+          }`}
+        >
           <div className="flex flex-col items-center gap-2 shrink-0">
             <button
               type="button"
@@ -234,7 +294,9 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
                   ? `Flip ${card.name} to front`
                   : `Flip ${card.name} to back`
               }
-              className="relative w-32 aspect-[3/5] rounded-xl border border-amber-600/70 dark:border-amber-400/70 shadow-lg bg-stone-950 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+              className={`relative aspect-[3/5] rounded-xl border border-amber-600/70 dark:border-amber-400/70 shadow-lg bg-stone-950 cursor-pointer transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                isLargeArtwork ? 'w-48 sm:w-56' : 'w-32 sm:w-36'
+              }`}
             >
               <TarotCardFlip
                 card={card}
@@ -314,6 +376,32 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
           </div>
         </div>
 
+        {/* Side-by-Side Imagery & Symbolism */}
+        <div className="space-y-3 text-xs">
+          <div className="p-3.5 rounded-xl bg-[#f4efe4]/80 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 space-y-1.5">
+            <h4 className="font-mono text-amber-800 dark:text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+              <Eye className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span>Imagery · {visualProfile.visualMotifTitle}</span>
+            </h4>
+            <p className="text-stone-700 dark:text-stone-300 font-light leading-relaxed">
+              {visualProfile.imageryDescription}
+            </p>
+            <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400">
+              Palette: {visualProfile.paletteNote}
+            </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-[#f4efe4]/80 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 space-y-1.5">
+            <h4 className="font-mono text-amber-800 dark:text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+              <Compass className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400 shrink-0" />
+              <span>Symbolism · {visualProfile.numerologyArchetype}</span>
+            </h4>
+            <p className="text-stone-700 dark:text-stone-300 font-light leading-relaxed">
+              {visualProfile.symbolismDescription}
+            </p>
+          </div>
+        </div>
+
         {/* Upright & Reversed Meanings */}
         <div className="space-y-3 text-xs flex-1">
           <div
@@ -358,6 +446,9 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
                 </span>
               </div>
               <p className="text-stone-800 dark:text-amber-100/90 font-light leading-relaxed">
+                <strong>Symbolism:</strong> {lore.symbolism}
+              </p>
+              <p className="text-stone-800 dark:text-amber-100/90 font-light leading-relaxed">
                 {lore.ankitaCommentary}
               </p>
               <p className="text-[11px] font-mono text-stone-600 dark:text-stone-400">
@@ -395,6 +486,20 @@ export const CardComparisonModal: React.FC<CardComparisonModalProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsLargeArtwork((prev) => !prev)}
+              aria-pressed={isLargeArtwork}
+              className={`px-3.5 py-2 rounded-lg border text-xs font-mono flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                isLargeArtwork
+                  ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 border-amber-700 dark:border-amber-400 font-semibold'
+                  : 'bg-white dark:bg-stone-950 border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-stone-800'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>{isLargeArtwork ? 'Compact Imagery' : 'Zoom Imagery'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {

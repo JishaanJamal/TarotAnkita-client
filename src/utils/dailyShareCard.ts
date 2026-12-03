@@ -15,17 +15,21 @@ export function buildDailyDrawShareCopy(
   dailyDraw: DailyCardDraw,
   card: TarotCard,
   shareUrl: string,
-  formattedDate: string
+  formattedDate: string,
+  affirmation?: string | null
 ): DailyDrawShareCopy {
   const orientation = dailyDraw.isReversed ? 'Reversed' : 'Upright';
   const title = `Daily Tarot Draw · ${card.name} (${orientation})`;
+  const cleanAffirmation = typeof affirmation === 'string' ? affirmation.trim() : '';
 
   const trimmedInterpretation =
     dailyDraw.interpretation.length > 210
       ? `${dailyDraw.interpretation.slice(0, 207).trimEnd()}...`
       : dailyDraw.interpretation;
 
-  const shortText = `My Daily Tarot Draw (${formattedDate}): ${card.name} (${orientation}) — "${trimmedInterpretation}" ✨`;
+  const shortText = cleanAffirmation
+    ? `My Daily Tarot Draw (${formattedDate}): ${card.name} (${orientation}) — Affirmation: "${cleanAffirmation}" ✨`
+    : `My Daily Tarot Draw (${formattedDate}): ${card.name} (${orientation}) — "${trimmedInterpretation}" ✨`;
 
   const hashtags = [
     '#AnkitaSwamiTarot',
@@ -40,6 +44,7 @@ export function buildDailyDrawShareCopy(
     `${card.name} (${orientation})`,
     '',
     `"${dailyDraw.interpretation}"`,
+    ...(cleanAffirmation ? ['', `Daily Affirmation: "${cleanAffirmation}"`] : []),
     '',
     `Keywords: ${card.keywords.join(' · ')}`,
     `Full insight: ${shareUrl}`,
@@ -225,7 +230,8 @@ function drawFallbackCardEmblem(
 export async function generateDailyDrawShareImage(
   dailyDraw: DailyCardDraw,
   card: TarotCard,
-  formattedDate: string
+  formattedDate: string,
+  affirmation?: string | null
 ): Promise<File | null> {
   if (typeof document === 'undefined') return null;
 
@@ -360,20 +366,41 @@ export async function generateDailyDrawShareImage(
   ctx.lineTo(width - 160, 968);
   ctx.stroke();
 
-  // Interpretation quote
+  // Interpretation quote (or affirmation + interpretation)
+  const cleanAffirmation = typeof affirmation === 'string' ? affirmation.trim() : '';
   ctx.fillStyle = '#e7e5e4';
-  ctx.font = 'italic 28px Georgia, Cambria, "Times New Roman", serif';
-  const quoteLines = wrapCanvasText(ctx, `"${dailyDraw.interpretation}"`, width - 190, 4);
-  let quoteY = 1024;
+  ctx.font = 'italic 27px Georgia, Cambria, "Times New Roman", serif';
+  const quoteLines = wrapCanvasText(
+    ctx,
+    `"${dailyDraw.interpretation}"`,
+    width - 190,
+    cleanAffirmation ? 3 : 4
+  );
+  let quoteY = 1018;
   for (const line of quoteLines) {
     ctx.fillText(line, width / 2, quoteY);
-    quoteY += 42;
+    quoteY += 38;
+  }
+
+  if (cleanAffirmation) {
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '600 18px ui-monospace, SFMono-Regular, Menlo, monospace';
+    ctx.fillText('DAILY AFFIRMATION', width / 2, quoteY + 18);
+
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'italic 26px Georgia, Cambria, "Times New Roman", serif';
+    const affLines = wrapCanvasText(ctx, `"${cleanAffirmation}"`, width - 190, 2);
+    let affY = quoteY + 52;
+    for (const line of affLines) {
+      ctx.fillText(line, width / 2, affY);
+      affY += 36;
+    }
   }
 
   // Footer
   ctx.fillStyle = '#d97706';
   ctx.font = '600 19px ui-monospace, SFMono-Regular, Menlo, monospace';
-  ctx.fillText('ANKITASWAMI.COM  ·  YOUR DAILY TAROT REFLECTION', width / 2, 1254);
+  ctx.fillText('ANKITASWAMI.COM  ·  YOUR DAILY TAROT REFLECTION', width / 2, 1272);
 
   const safeSlug = card.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const filename = `ankita-swami-daily-${safeSlug}-${dailyDraw.date}.png`;

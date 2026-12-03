@@ -217,3 +217,322 @@ export const analyzeCardPair = (cardA: TarotCard, cardB: TarotCard): CardPairAna
     nuanceSummary,
   };
 };
+
+export interface CardImagerySymbolismProfile {
+  visualMotifTitle: string;
+  imageryDescription: string;
+  symbolismDescription: string;
+  paletteNote: string;
+  numerologyArchetype: string;
+}
+
+const MAJOR_IMAGERY_SYMBOLISM: Record<
+  number,
+  { motif: string; imagery: string; symbolism: string }
+> = {
+  0: {
+    motif: 'Radiant Sunburst & Cliff Threshold',
+    imagery:
+      'A blazing 12-ray sun crowns a high cliff edge, with an upward dotted path leading toward a guiding five-pointed star.',
+    symbolism:
+      'Represents unconditioned faith before worldly labels—the sunlit zero point where pure potential meets uncharted experience.',
+  },
+  1: {
+    motif: 'Lemniscate Infinity & Four Elemental Altar',
+    imagery:
+      'An infinity figure-eight hovers above an altar displaying all four suit emblems—wand, cup, sword, and pentacle.',
+    symbolism:
+      'Embodies conscious alignment ("as above, so below"), signaling that ethereal inspiration can now be forged into tangible craft.',
+  },
+  2: {
+    motif: 'Dual Pillars B & J with Lunar Veil',
+    imagery:
+      'Twin dark-and-light pillars inscribed B and J frame a horned solar disc crown and a luminous crescent moon resting below.',
+    symbolism:
+      'Guards the threshold between duality and stillness, symbolizing receptive intuition, esoteric memory, and unspoken inner truth.',
+  },
+  3: {
+    motif: 'Crowned Venus Sigil & Botanical Vines',
+    imagery:
+      'A central Venus emblem sits beneath a starry halo and six-pointed crown star, framed by ascending organic botanical curves.',
+    symbolism:
+      'Celebrates living fertility, sensory abundance, and creative gestation rooted in earth rhythms and maternal warmth.',
+  },
+  4: {
+    motif: 'Gilded Stone Throne & Ram Horns',
+    imagery:
+      'An architectural throne silhouette flanked by curved ram horns encloses a sovereign orb and cross scepter.',
+    symbolism:
+      'Anchors protective authority, structural clarity, and disciplined stewardship over one’s domain and boundaries.',
+  },
+  5: {
+    motif: 'Triple Papal Cross & Crossed Sanctuary Keys',
+    imagery:
+      'A three-tiered ceremonial staff rises above two interlocking sanctuary keys of silver and gold.',
+    symbolism:
+      'Signifies sacred lineage, transmitted teachings, and the keys uniting outer ethical tradition with inner conscience.',
+  },
+  6: {
+    motif: 'Solar Aureole & Twin Harmonized Spheres',
+    imagery:
+      'Two overlapping circles meet beneath a 12-ray solar disc, forming an illuminated flame-shaped vesica piscis at their center.',
+    symbolism:
+      'Reflects conscious union, sacred choice, and magnetic alignment between complementary hearts or dual facets of the self.',
+  },
+  7: {
+    motif: 'Starry Canopy & Twin Chariot Wheels',
+    imagery:
+      'A vaulted celestial canopy shelters a central eight-pointed star framed above two balanced chariot wheels.',
+    symbolism:
+      'Demonstrates triumphant momentum forged by steering opposing drives with poised, unwavering self-command.',
+  },
+  8: {
+    motif: 'Infinity Crown & Radiant Lion Heart',
+    imagery:
+      'A golden infinity loop floats above a 12-rayed solar mane cradling a tranquil central heart flame.',
+    symbolism:
+      'Illustrates quiet, compassionate fortitude—taming instinctual fire through gentleness and steady presence rather than brute force.',
+  },
+  9: {
+    motif: 'Summit Peaks & Star-Lit Lantern',
+    imagery:
+      'Jagged mountain silhouettes rise behind a suspended six-pointed lantern radiating inner starlight.',
+    symbolism:
+      'Honors deliberate solitude and contemplative withdrawal, turning inward to illuminate truth one step at a time.',
+  },
+  10: {
+    motif: 'Eight-Spoked Cosmic Wheel',
+    imagery:
+      'A concentric wheel with eight radial spokes surrounds an illuminated central hub of perpetual motion.',
+    symbolism:
+      'Mirrors karmic turning points, seasonal cycles, and the timeless center that remains steady while fortune rotates.',
+  },
+  11: {
+    motif: 'Upright Double-Edged Sword & Twin Scales',
+    imagery:
+      'A vertical sword bisects a horizontal beam suspending two identical balanced weighing pans.',
+    symbolism:
+      'Embodies impartial truth, ethical cause and effect, and crisp mental discernment free of bias or illusion.',
+  },
+  12: {
+    motif: 'Tau Cross Suspension & Inverted Halo',
+    imagery:
+      'A vertical cord drops from a horizontal wooden beam into a dashed golden halo encircling stillness.',
+    symbolism:
+      'Invites voluntary surrender and reframed vision, revealing spiritual illumination when urgent striving pauses.',
+  },
+  13: {
+    motif: 'Mystic Rose Star & Rising Horizon Sun',
+    imagery:
+      'Twin boundary pillars flank a golden sun cresting the horizon beneath a five-petaled rose star emblem.',
+    symbolism:
+      'Marks natural, irreversible transformation—clearing stagnant forms so essential life force can dawn anew.',
+  },
+  14: {
+    motif: 'Flowing Alchemical Chalices & Triangle Sigil',
+    imagery:
+      'Two tilted chalices pour intertwined streams of living water beneath an upright elemental triangle.',
+    symbolism:
+      'Synthesizes opposing temperaments into patient alchemy, healing extremes through measured grace and harmony.',
+  },
+  15: {
+    motif: 'Inverted Pentagram & Linked Shadow Chains',
+    imagery:
+      'A circumscribed five-pointed star points downward above two loosely paired oval links along a dashed tether.',
+    symbolism:
+      'Exposes attachment, shadow desire, and self-imposed bondage—reminding the seeker that the loose chains can be lifted.',
+  },
+  16: {
+    motif: 'Struck Stone Tower & Tilted Crown',
+    imagery:
+      'A diagonal lightning bolt cleaves a rigid spire, knocking a golden crown sideways into open night air.',
+    symbolism:
+      'Breaks brittle illusions and false ego structures through sudden awakening, making space for authentic truth.',
+  },
+  17: {
+    motif: 'Eight-Pointed Star & Flowing Waters',
+    imagery:
+      'A large eight-rayed celestial star flanked by smaller guide stars shines above rippling double streams.',
+    symbolism:
+      'Bestows serene renewal, cosmic guidance, and unguarded hope flowing freely after upheaval.',
+  },
+  18: {
+    motif: 'Crescent Moon, Twin Towers & Winding Path',
+    imagery:
+      'A veiled lunar crescent watches over two distant sentinel towers divided by a winding twilight path.',
+    symbolism:
+      'Navigates the misty realm of dreams, subconscious memory, and intuition where clarity emerges slowly through shadow.',
+  },
+  19: {
+    motif: '16-Rayed Solar Disc & Grounded Horizon',
+    imagery:
+      'An expansive 16-pointed radiant sun shines brightly above an open, steady horizon line.',
+    symbolism:
+      'Radiates vitality, joyful transparency, and warm self-expression illuminated by unmistakable truth.',
+  },
+  20: {
+    motif: 'Awakening Horn, Cross Banner & Rising Waves',
+    imagery:
+      'A celestial trumpet heralds a square cross banner above rising dual arcs of collective renewal.',
+    symbolism:
+      'Echoes an inner spiritual calling—forgiving the past and answering a higher chapter of integrated purpose.',
+  },
+  21: {
+    motif: 'Laurel Oval Wreath & Four Corner Mandalas',
+    imagery:
+      'A braided oval wreath encircles a central eight-pointed star framed by four balanced corner rings.',
+    symbolism:
+      'Culminates the Major Arcana cycle in wholeness, cosmic integration, and harmonious completion across all four elements.',
+  },
+};
+
+const SUIT_VISUAL_METADATA: Record<
+  string,
+  {
+    palette: string;
+    emblemVisual: string;
+    suitSymbolism: string;
+  }
+> = {
+  wands: {
+    palette: 'Ember-gold and warm burnt-sienna tones on deep obsidian ground',
+    emblemVisual: 'budding wooden staves crowned with radiant solar flame',
+    suitSymbolism: 'vital willpower, creative spark, ambition, and primal Fire',
+  },
+  cups: {
+    palette: 'Moonlit sapphire and sea-celadon highlights on nocturnal indigo',
+    emblemVisual: 'curved ceremonial chalices with lotus-petal rims',
+    suitSymbolism: 'emotional resonance, empathy, devotion, and receptive Water',
+  },
+  swords: {
+    palette: 'Silver-steel and slate-ice accents on crisp twilight navy',
+    emblemVisual: 'double-edged upright blades with crescent crossguards',
+    suitSymbolism: 'mental clarity, decisive truth, discernment, and swift Air',
+  },
+  pentacles: {
+    palette: 'Verdant emerald and gilded brass tones on deep forest stone',
+    emblemVisual: 'coined five-pointed talismans set inside protective rings',
+    suitSymbolism: 'tangible craft, stewardship, health, and grounded Earth',
+  },
+};
+
+const MINOR_RANK_ARCHETYPE: Record<number, { title: string; symbolism: string }> = {
+  1: {
+    title: 'Ace · Crowned Root Seed',
+    symbolism: 'Pure undistilled gift of the element appearing as a fresh doorway.',
+  },
+  2: {
+    title: 'Two · Polarity & Choice',
+    symbolism: 'Dynamic tension or partnership balancing two emerging possibilities.',
+  },
+  3: {
+    title: 'Three · Initial Synthesis',
+    symbolism: 'First visible fruit, collaboration, or expansion beyond duality.',
+  },
+  4: {
+    title: 'Four · Structural Stability',
+    symbolism: 'Grounded consolidation, rest, or protective boundaries.',
+  },
+  5: {
+    title: 'Five · Catalyst & Friction',
+    symbolism: 'Constructive disruption testing resilience and prompting growth.',
+  },
+  6: {
+    title: 'Six · Harmonized Exchange',
+    symbolism: 'Restored flow, reciprocity, victory, or bridging past and future.',
+  },
+  7: {
+    title: 'Seven · Threshold Assessment',
+    symbolism: 'Courageous discernment, inner testing, or strategic patience.',
+  },
+  8: {
+    title: 'Eight · Focused Momentum',
+    symbolism: 'Dedicated rhythm, rapid movement, or disciplined mastery.',
+  },
+  9: {
+    title: 'Nine · Solitary Culmination',
+    symbolism: 'Ripened individual experience standing near the close of a cycle.',
+  },
+  10: {
+    title: 'Ten · Full Cycle Fulfillment',
+    symbolism: 'Complete saturation of the suit’s energy before renewal.',
+  },
+  11: {
+    title: 'Page · Heraldic Student',
+    symbolism: 'Fresh curiosity, receptive study, and unguarded elemental news.',
+  },
+  12: {
+    title: 'Knight · Winged Messenger',
+    symbolism: 'Active pursuit and motion carrying the element into the world.',
+  },
+  13: {
+    title: 'Queen · Receptive Sovereign',
+    symbolism: 'Embodied inner mastery nurturing the element with intuitive grace.',
+  },
+  14: {
+    title: 'King · Solar Steward',
+    symbolism: 'Authoritative maturity directing the element with steady vision.',
+  },
+};
+
+export function getCardImageryAndSymbolism(card: TarotCard): CardImagerySymbolismProfile {
+  const element = resolveCardElement(card);
+
+  if (card.arcana === 'major') {
+    const major = MAJOR_IMAGERY_SYMBOLISM[card.number] || {
+      motif: 'Sacred Celestial Arcana Frame',
+      imagery:
+        'A gilded filigree border frames an archetypal central emblem rendered in luminous violet-obsidian contrast.',
+      symbolism: `Channels Major Arcana ${card.name} through ${element}, signaling a pivotal soul archetype.`,
+    };
+
+    return {
+      visualMotifTitle: major.motif,
+      imageryDescription: major.imagery,
+      symbolismDescription: card.symbolism || major.symbolism,
+      paletteNote: 'Twilight violet, obsidian ground, and gilt solar gold',
+      numerologyArchetype: `Major Arcana · Key ${card.number} (${element})`,
+    };
+  }
+
+  const suitKey = card.suit || 'pentacles';
+  const suitMeta = SUIT_VISUAL_METADATA[suitKey] || SUIT_VISUAL_METADATA.pentacles;
+  const rankMeta = MINOR_RANK_ARCHETYPE[card.number] || {
+    title: `Rank ${card.number}`,
+    symbolism: 'Active stage within the elemental journey.',
+  };
+
+  let imageryDescription = '';
+  let visualMotifTitle = rankMeta.title;
+
+  if (card.number === 1) {
+    visualMotifTitle = `Crowned ${suitKey.charAt(0).toUpperCase() + suitKey.slice(1)} Aureole`;
+    imageryDescription = `A 16-ray solar aureole and celestial crown frame a single magnified emblem of ${suitMeta.emblemVisual}.`;
+  } else if (card.number >= 11) {
+    const crownName =
+      card.number === 11
+        ? 'twin heraldic feather plume'
+        : card.number === 12
+        ? 'winged shield crest'
+        : card.number === 13
+        ? 'floral crescent diadem'
+        : 'sovereign solar crown';
+    imageryDescription = `A double-ringed royal medallion crowned by a ${crownName} encloses one central ${suitKey} emblem.`;
+  } else {
+    imageryDescription = `${card.number} balanced ${suitMeta.emblemVisual} arranged symmetrically over a luminous elemental mandala.`;
+  }
+
+  return {
+    visualMotifTitle,
+    imageryDescription,
+    symbolismDescription:
+      card.symbolism ||
+      `${rankMeta.symbolism} Expresses ${suitMeta.suitSymbolism} through ${card.keywords
+        .slice(0, 3)
+        .join(', ')
+        .toLowerCase()}.`,
+    paletteNote: suitMeta.palette,
+    numerologyArchetype: `${rankMeta.title} · ${element}`,
+  };
+}
+

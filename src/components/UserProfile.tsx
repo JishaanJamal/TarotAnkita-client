@@ -28,6 +28,7 @@ import {
   Heart,
   BookOpen,
   FileDown,
+  CalendarDays,
 } from 'lucide-react';
 import {
   auth,
@@ -70,12 +71,18 @@ import {
   resolveCardSuitCategory,
 } from './ReadingAnalyticsDashboard';
 import { DailyJournalingTab } from './DailyJournalingTab';
+import { DailyCardMonthlyArchive } from './DailyCardMonthlyArchive';
 import { collectTodaysCardsContext } from '../utils/journalPrompts';
 import { ReadingTagsEditor } from './ReadingTagsEditor';
 import { formatTagLabel, normalizeReadingTags } from '../utils/readingTags';
 import { exportReadingHistoryToPdf } from '../utils/readingPdfExport';
 import { ReadingCalendar } from './ReadingCalendar';
-import { formatReadableDate, getLocalDateKey } from '../utils/tarotStorage';
+import {
+  formatReadableDate,
+  getLocalDateKey,
+  loadDailyAffirmationsByDate,
+  mergeDailyCardArchive,
+} from '../utils/tarotStorage';
 
 interface UserProfileProps {
   user: User | null;
@@ -98,6 +105,10 @@ interface UserProfileProps {
   onClaimOwnerAccess?: () => Promise<{ claimed: boolean; message: string }>;
   onPasswordLinked?: () => void;
   onLogout: () => void;
+  requestedSection?: {
+    section: 'overview' | 'daily-archive' | 'journaling';
+    nonce: number;
+  } | null;
 }
 
 export const UserProfile: React.FC<UserProfileProps> = ({
@@ -121,8 +132,17 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   onClaimOwnerAccess,
   onPasswordLinked,
   onLogout,
+  requestedSection,
 }) => {
-  const [profileTab, setProfileTab] = useState<'overview' | 'journaling'>('overview');
+  const [profileTab, setProfileTab] = useState<'overview' | 'daily-archive' | 'journaling'>(() =>
+    requestedSection?.section || 'overview'
+  );
+
+  useEffect(() => {
+    if (requestedSection?.section) {
+      setProfileTab(requestedSection.section);
+    }
+  }, [requestedSection?.section, requestedSection?.nonce]);
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'mood-asc' | 'mood-desc'>('newest');
   const [filterType, setFilterType] = useState<'all' | 'spreads' | 'daily'>('all');
   const [selectedMoodFilter, setSelectedMoodFilter] = useState<string | null>(null);
@@ -329,6 +349,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   );
 
   const handleJumpToReadingFromCalendar = useCallback((entryId: string, dateKey: string) => {
+    setProfileTab('overview');
     setSelectedDateFilter(dateKey);
     setFilterType('all');
     setSelectedMoodFilter(null);
@@ -337,11 +358,11 @@ export const UserProfile: React.FC<UserProfileProps> = ({
     setSearchTerm('');
     setExpandedId(entryId);
 
-    window.requestAnimationFrame(() => {
+    window.setTimeout(() => {
       const target =
         document.getElementById(`reading-entry-${entryId}`) || historyTimelineRef.current;
       target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    });
+    }, 60);
   }, []);
 
   const handleFetchInsights = async (forceRefresh = false) => {
@@ -509,6 +530,14 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   }, [readingHistory, filterType, selectedMoodFilter, selectedSuitFilter, selectedTagFilter, selectedDateFilter, searchTerm, sortOrder]);
 
   const verifiedUserId = user?.isLoggedIn && user?.emailVerified ? user.id : undefined;
+  const archivedDailyDraws = useMemo(
+    () => mergeDailyCardArchive(user?.id, readingHistory, dailyDraw),
+    [user?.id, readingHistory, dailyDraw]
+  );
+  const archivedAffirmationsByDate = useMemo(
+    () => loadDailyAffirmationsByDate(verifiedUserId),
+    [verifiedUserId, dailyDraw?.date]
+  );
   const totalSpreadReadings = readingHistory.filter((r) => r.spreadType !== 'daily').length;
   const totalDailyDraws = readingHistory.filter((r) => r.spreadType === 'daily').length;
   const { todaysCards } = useMemo(
@@ -857,6 +886,23 @@ export const UserProfile: React.FC<UserProfileProps> = ({
         <button
           type="button"
           role="tab"
+          aria-selected={profileTab === 'daily-archive'}
+          onClick={() => setProfileTab('daily-archive')}
+          className={`px-4 py-2 rounded-xl text-xs font-mono flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+            profileTab === 'daily-archive'
+              ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-semibold'
+              : 'text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-100 hover:bg-[#f4efe4] dark:hover:bg-stone-800'
+          }`}
+        >
+          <CalendarDays className="w-3.5 h-3.5" />
+          <span>
+            Daily Card Archive ({archivedDailyDraws.length})
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={profileTab === 'journaling'}
           onClick={() => setProfileTab('journaling')}
           className={`px-4 py-2 rounded-xl text-xs font-mono flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
@@ -873,7 +919,15 @@ export const UserProfile: React.FC<UserProfileProps> = ({
         </button>
       </div>
 
-      {profileTab === 'journaling' ? (
+      {profileTab === 'daily-archive' ? (
+        <DailyCardMonthlyArchive
+          dailyDraws={archivedDailyDraws}
+          affirmationsByDate={archivedAffirmationsByDate}
+          readingHistory={readingHistory}
+          onOpenReadingInHistory={handleJumpToReadingFromCalendar}
+          onNavigateOverview={() => onNavigateTab('overview')}
+        />
+      ) : profileTab === 'journaling' ? (
         <DailyJournalingTab
           readingHistory={readingHistory}
           dailyDraw={dailyDraw}

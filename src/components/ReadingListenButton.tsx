@@ -13,12 +13,14 @@ interface ReadingListenButtonProps {
   readingKey: string;
   spreadName: string;
   readingResponse: ReadingResponse;
+  onPlaybackStateChange?: (isSpeaking: boolean) => void;
 }
 
 export const ReadingListenButton: React.FC<ReadingListenButtonProps> = ({
   readingKey,
   spreadName,
   readingResponse,
+  onPlaybackStateChange,
 }) => {
   const isSupported =
     typeof window !== 'undefined' &&
@@ -28,6 +30,10 @@ export const ReadingListenButton: React.FC<ReadingListenButtonProps> = ({
   const [playbackState, setPlaybackState] = useState<PlaybackState>('idle');
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [speechError, setSpeechError] = useState<string | null>(null);
+
+  useEffect(() => {
+    onPlaybackStateChange?.(playbackState === 'speaking');
+  }, [playbackState, onPlaybackStateChange]);
 
   const sessionIdRef = useRef<number>(0);
   const chunksRef = useRef<string[]>([]);

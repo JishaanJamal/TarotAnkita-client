@@ -53,6 +53,8 @@ export function buildDailyInterpretation(card: TarotCard, isReversed: boolean): 
 }
 
 const DAILY_CARD_STORAGE_PREFIX = 'ankita_daily_card_v1_';
+const DAILY_CARD_ARCHIVE_STORAGE_PREFIX = 'ankita_daily_card_archive_v1_';
+const DAILY_AFFIRMATION_ARCHIVE_PREFIX = 'ankita_daily_affirmations_by_date_v1_';
 const READING_HISTORY_STORAGE_PREFIX = 'ankita_reading_history_v1_';
 const USER_STORAGE_KEY = 'ankita_user_profile_v1';
 const CART_STORAGE_KEY = 'ankita_cart_items_v1';
@@ -131,6 +133,153 @@ export function saveAppointments(userId: string | undefined, appointments: Appoi
   }
 }
 
+export interface ArchivedDailyAffirmation {
+  cardId: string;
+  isReversed: boolean;
+  affirmation: string;
+  cardContext?: string;
+}
+
+export function loadDailyCardArchive(userId?: string): DailyCardDraw[] {
+  const key = `${DAILY_CARD_ARCHIVE_STORAGE_PREFIX}${userId || 'guest'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const validIds = new Set(TAROT_CARDS.map((c) => c.id));
+    const byDate = new Map<string, DailyCardDraw>();
+    for (const item of parsed) {
+      if (
+        item &&
+        typeof item.date === 'string' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(item.date) &&
+        typeof item.cardId === 'string' &&
+        validIds.has(item.cardId)
+      ) {
+        byDate.set(item.date, {
+          date: item.date,
+          cardId: item.cardId,
+          isReversed: Boolean(item.isReversed),
+          interpretation:
+            typeof item.interpretation === 'string' ? item.interpretation : '',
+          drawnAt:
+            typeof item.drawnAt === 'string'
+              ? item.drawnAt
+              : new Date(`${item.date}T09:00:00`).toISOString(),
+        });
+      }
+    }
+    return Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+  } catch {
+    return [];
+  }
+}
+
+export function saveDailyCardToArchive(
+  userId: string | undefined,
+  draw: DailyCardDraw
+): DailyCardDraw[] {
+  const key = `${DAILY_CARD_ARCHIVE_STORAGE_PREFIX}${userId || 'guest'}`;
+  const existing = loadDailyCardArchive(userId);
+  const byDate = new Map<string, DailyCardDraw>();
+  for (const item of existing) {
+    byDate.set(item.date, item);
+  }
+  byDate.set(draw.date, draw);
+  const merged = Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+  try {
+    localStorage.setItem(key, JSON.stringify(merged));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return merged;
+}
+
+export function mergeDailyCardArchive(
+  userId: string | undefined,
+  readingHistory: ReadingHistoryEntry[],
+  currentDailyDraw?: DailyCardDraw | null
+): DailyCardDraw[] {
+  const byDate = new Map<string, DailyCardDraw>();
+  const validIds = new Set(TAROT_CARDS.map((c) => c.id));
+
+  for (const entry of readingHistory) {
+    if (entry.spreadType !== 'daily' || entry.drawnCards.length === 0) continue;
+    const firstCard = entry.drawnCards[0];
+    if (!firstCard || !validIds.has(firstCard.cardId)) continue;
+
+    let dateKey = '';
+    if (entry.id.startsWith('daily_') && /^\d{4}-\d{2}-\d{2}$/.test(entry.id.slice(6))) {
+      dateKey = entry.id.slice(6);
+    } else {
+      const parsedDate = new Date(entry.timestamp);
+      if (!Number.isNaN(parsedDate.getTime())) {
+        dateKey = getLocalDateKey(parsedDate);
+      }
+    }
+    if (!dateKey) continue;
+
+    const matchedCard = TAROT_CARDS.find((c) => c.id === firstCard.cardId);
+    const interpretation =
+      (entry.dailyInterpretation && entry.dailyInterpretation.trim()) ||
+      (matchedCard ? buildDailyInterpretation(matchedCard, firstCard.isReversed) : '');
+
+    byDate.set(dateKey, {
+      date: dateKey,
+      cardId: firstCard.cardId,
+      isReversed: Boolean(firstCard.isReversed),
+      interpretation,
+      drawnAt: entry.timestamp,
+    });
+  }
+
+  for (const archived of loadDailyCardArchive(userId)) {
+    if (!byDate.has(archived.date)) {
+      byDate.set(archived.date, archived);
+    } else if (archived.interpretation && !byDate.get(archived.date)?.interpretation) {
+      byDate.set(archived.date, archived);
+    }
+  }
+
+  if (currentDailyDraw && validIds.has(currentDailyDraw.cardId)) {
+    byDate.set(currentDailyDraw.date, currentDailyDraw);
+  }
+
+  return Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+}
+
+export function loadDailyAffirmationsByDate(
+  userId?: string
+): Record<string, ArchivedDailyAffirmation> {
+  const key = `${DAILY_AFFIRMATION_ARCHIVE_PREFIX}${userId || 'guest'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, ArchivedDailyAffirmation>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveDailyAffirmationByDate(
+  userId: string | undefined,
+  date: string,
+  record: ArchivedDailyAffirmation
+): void {
+  const key = `${DAILY_AFFIRMATION_ARCHIVE_PREFIX}${userId || 'guest'}`;
+  try {
+    const current = loadDailyAffirmationsByDate(userId);
+    current[date] = record;
+    localStorage.setItem(key, JSON.stringify(current));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function getOrCreateDailyCard(userId?: string): {
   draw: DailyCardDraw;
   card: TarotCard;
@@ -146,6 +295,7 @@ export function getOrCreateDailyCard(userId?: string): {
       if (parsed && parsed.date === todayKey && parsed.cardId) {
         const existingCard = TAROT_CARDS.find((c) => c.id === parsed.cardId);
         if (existingCard) {
+          saveDailyCardToArchive(userId, parsed);
           return { draw: parsed, card: existingCard, isNewToday: false };
         }
       }
@@ -172,6 +322,7 @@ export function getOrCreateDailyCard(userId?: string): {
   } catch {
     // Ignore storage quota errors
   }
+  saveDailyCardToArchive(userId, newDraw);
 
   return { draw: newDraw, card: chosenCard, isNewToday: true };
 }
@@ -273,3 +424,35 @@ export function applyDocumentUiTheme(theme: UiThemeMode): void {
   }
   root.dataset.uiTheme = theme;
 }
+
+const FAVORITE_CARDS_PREFIX = 'ankita_favorite_cards_v1_';
+
+export function loadFavoriteCardIds(userId?: string): string[] {
+  const key = `${FAVORITE_CARDS_PREFIX}${userId || 'guest'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const validIds = new Set(TAROT_CARDS.map((c) => c.id));
+    return Array.from(
+      new Set(parsed.filter((id): id is string => typeof id === 'string' && validIds.has(id)))
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveFavoriteCardIds(userId: string | undefined, cardIds: string[]): void {
+  const key = `${FAVORITE_CARDS_PREFIX}${userId || 'guest'}`;
+  try {
+    const validIds = new Set(TAROT_CARDS.map((c) => c.id));
+    const cleaned = Array.from(
+      new Set(cardIds.filter((id): id is string => typeof id === 'string' && validIds.has(id)))
+    );
+    localStorage.setItem(key, JSON.stringify(cleaned));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+

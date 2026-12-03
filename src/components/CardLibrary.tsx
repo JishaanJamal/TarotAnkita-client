@@ -17,6 +17,7 @@ import {
   ArrowLeftRight,
   Check,
   Plus,
+  Heart,
 } from 'lucide-react';
 import { TAROT_CARDS } from '../data/tarotCards';
 import {
@@ -30,7 +31,11 @@ import { TarotCardArtwork } from './TarotCardArtwork';
 import { TarotCardFlip } from './TarotCardFlip';
 import { CardComparisonModal } from './CardComparisonModal';
 import { SUGGESTED_COMPARE_PAIRS } from '../utils/cardComparison';
-import { isSafeExternalUrl } from '../utils/tarotStorage';
+import {
+  isSafeExternalUrl,
+  loadFavoriteCardIds,
+  saveFavoriteCardIds,
+} from '../utils/tarotStorage';
 
 interface CardLibraryProps {
   cardBackImage: string;
@@ -63,12 +68,38 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
   const [webSources, setWebSources] = useState<SearchCitation[]>([]);
   const [searchError, setSearchError] = useState<string | null>(null);
 
-  // Side-by-side card comparison state
+  // Side-by-side card comparison & Favorite Cards collection state
+  const [favoriteCardIds, setFavoriteCardIds] = useState<string[]>(() =>
+    loadFavoriteCardIds(user?.id)
+  );
+  const [isFavoritesPanelOpen, setIsFavoritesPanelOpen] = useState<boolean>(false);
   const [isCompareMode, setIsCompareMode] = useState<boolean>(false);
   const [compareCards, setCompareCards] = useState<TarotCard[]>([]);
   const [isCompareModalOpen, setIsCompareModalOpen] = useState<boolean>(false);
 
   const isStaff = staffRole === 'owner' || staffRole === 'admin';
+
+  useEffect(() => {
+    setFavoriteCardIds(loadFavoriteCardIds(user?.id));
+  }, [user?.id]);
+
+  const favoriteSet = useMemo(() => new Set(favoriteCardIds), [favoriteCardIds]);
+  const favoriteCards = useMemo(
+    () =>
+      favoriteCardIds
+        .map((id) => TAROT_CARDS.find((c) => c.id === id))
+        .filter((c): c is TarotCard => Boolean(c)),
+    [favoriteCardIds]
+  );
+
+  const handleToggleFavorite = (cardId: string) => {
+    setFavoriteCardIds((prev) => {
+      const exists = prev.includes(cardId);
+      const next = exists ? prev.filter((id) => id !== cardId) : [...prev, cardId];
+      saveFavoriteCardIds(user?.id, next);
+      return next;
+    });
+  };
 
   const handleToggleCompareCard = (card: TarotCard) => {
     setCompareCards((prev) => {
@@ -170,6 +201,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
       if (!matchesSearch) return false;
 
       if (selectedCategory === 'all') return true;
+      if (selectedCategory === 'favorites') return favoriteSet.has(card.id);
       if (selectedCategory === 'major') return card.arcana === 'major';
       if (selectedCategory === 'wands') return card.suit === 'wands';
       if (selectedCategory === 'cups') return card.suit === 'cups';
@@ -178,7 +210,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
 
       return true;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [searchQuery, selectedCategory, favoriteSet]);
 
   const activeLore = activeCardModal ? cardLoreMap[activeCardModal.id] : undefined;
 
@@ -203,6 +235,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
         <div className="flex flex-wrap gap-2 justify-center">
           {[
             { id: 'all', label: `All Cards (${TAROT_CARDS.length})` },
+            { id: 'favorites', label: `Favorites (${favoriteCards.length})` },
             { id: 'major', label: `Major Arcana (${TAROT_CARDS.filter((c) => c.arcana === 'major').length})` },
             { id: 'wands', label: `Wands (${TAROT_CARDS.filter((c) => c.suit === 'wands').length})` },
             { id: 'cups', label: `Cups (${TAROT_CARDS.filter((c) => c.suit === 'cups').length})` },
@@ -225,6 +258,20 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
         </div>
 
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full lg:w-auto">
+          <button
+            type="button"
+            onClick={() => setIsFavoritesPanelOpen((prev) => !prev)}
+            aria-pressed={isFavoritesPanelOpen || selectedCategory === 'favorites'}
+            className={`px-3.5 py-2 rounded-full text-xs font-mono border flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+              isFavoritesPanelOpen || selectedCategory === 'favorites'
+                ? 'bg-rose-600 dark:bg-rose-500 text-white border-rose-700 dark:border-rose-400 font-semibold'
+                : 'bg-[#f4efe4] dark:bg-stone-950 text-amber-900 dark:text-amber-200 border-amber-800/20 dark:border-amber-500/30 hover:bg-amber-100 dark:hover:bg-stone-800'
+            }`}
+          >
+            <Heart className={`w-3.5 h-3.5 ${favoriteCards.length > 0 ? 'fill-current' : ''}`} />
+            <span className="tabular-nums">Favorite Cards ({favoriteCards.length})</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
@@ -290,6 +337,151 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Favorite Cards Collection & Two-Card Side-by-Side Comparison Picker */}
+      {(isFavoritesPanelOpen || selectedCategory === 'favorites') && (
+        <section
+          aria-label="Favorite Cards collection and comparison selector"
+          className="rounded-2xl bg-white/95 dark:bg-stone-900/90 border border-rose-700/20 dark:border-amber-500/30 p-4 sm:p-5 space-y-4 shadow-md dark:shadow-none"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-rose-700 dark:text-amber-300 font-semibold">
+                <Heart className="w-3.5 h-3.5 fill-current shrink-0" />
+                <span>Favorite Cards Collection</span>
+                <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">·</span>
+                <span className="tabular-nums">{favoriteCards.length} Saved</span>
+              </div>
+              <p className="text-xs text-stone-600 dark:text-stone-300 font-light">
+                Select any two cards from your Favorite Cards collection below to compare their imagery, symbolism, and meanings side-by-side.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {favoriteCards.length >= 2 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (compareCards.length === 2) {
+                      setIsCompareModalOpen(true);
+                    } else {
+                      setCompareCards([favoriteCards[0], favoriteCards[1]]);
+                      setIsCompareModalOpen(true);
+                    }
+                  }}
+                  className="min-h-[40px] px-4 py-2 rounded-lg bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-mono font-semibold text-xs hover:brightness-110 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                >
+                  <Scale className="w-3.5 h-3.5" />
+                  <span>
+                    {compareCards.length === 2
+                      ? 'Compare Selected (2/2)'
+                      : 'Compare Top 2 Favorites'}
+                  </span>
+                </button>
+              )}
+
+              {isFavoritesPanelOpen && (
+                <button
+                  type="button"
+                  onClick={() => setIsFavoritesPanelOpen(false)}
+                  aria-label="Close Favorite Cards panel"
+                  className="min-h-[40px] px-3 py-2 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/25 text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-200 text-xs font-mono whitespace-nowrap shrink-0"
+                >
+                  Close
+                </button>
+              )}
+            </div>
+          </div>
+
+          {favoriteCards.length === 0 ? (
+            <div className="rounded-xl bg-[#faf7f0] dark:bg-stone-950/70 border border-dashed border-amber-800/25 dark:border-amber-500/25 p-5 text-center space-y-2">
+              <p className="text-xs sm:text-sm text-stone-700 dark:text-stone-300 font-light">
+                Your Favorite Cards collection is empty. Tap the heart icon on any card tile in the deck below to save cards you want to study and compare side-by-side.
+              </p>
+              {selectedCategory === 'favorites' && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('all')}
+                  className="px-4 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-mono hover:bg-amber-100/80 dark:hover:bg-stone-800"
+                >
+                  Browse All 78 Cards
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {favoriteCards.map((favCard) => {
+                  const slotIdx = compareCards.findIndex((c) => c.id === favCard.id);
+                  const isPicked = slotIdx !== -1;
+                  return (
+                    <div
+                      key={favCard.id}
+                      className={`rounded-xl border p-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                        isPicked
+                          ? 'bg-[#faf7f0] dark:bg-stone-950 border-amber-600 dark:border-amber-400 ring-1 ring-amber-500/35'
+                          : 'bg-[#faf7f0]/75 dark:bg-stone-950/60 border-amber-800/15 dark:border-amber-500/20'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCompareCard(favCard)}
+                        aria-pressed={isPicked}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-lg"
+                      >
+                        <div className="w-10 h-16 rounded-lg overflow-hidden border border-amber-700/30 shrink-0 bg-stone-950">
+                          <TarotCardArtwork
+                            src={favCard.image}
+                            alt={favCard.name}
+                            cardId={favCard.id}
+                            cardName={favCard.name}
+                            number={favCard.number}
+                            arcana={favCard.arcana}
+                            suit={favCard.suit}
+                            element={favCard.element}
+                            compact
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-mono uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
+                            {isPicked
+                              ? `Selected · Card ${slotIdx === 0 ? 'A' : 'B'}`
+                              : 'Tap to Select'}
+                          </span>
+                          <p className="font-serif text-sm font-medium text-stone-900 dark:text-amber-100 truncate">
+                            {favCard.name}
+                          </p>
+                          <p className="text-[11px] font-mono text-stone-500 dark:text-stone-400 truncate">
+                            {favCard.arcana === 'major'
+                              ? 'Major Arcana'
+                              : `${favCard.suit ? favCard.suit.charAt(0).toUpperCase() + favCard.suit.slice(1) : 'Minor'}`}
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleFavorite(favCard.id)}
+                        aria-label={`Remove ${favCard.name} from Favorite Cards`}
+                        title="Remove from Favorites"
+                        className="p-2 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                      >
+                        <Heart className="w-4 h-4 fill-current" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {favoriteCards.length === 1 && (
+                <p className="text-xs font-mono text-amber-800 dark:text-amber-300">
+                  Save 1 more favorite card to compare two favorites side-by-side.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Side-by-Side Comparison Dock */}
       {(isCompareMode || compareCards.length > 0) && (
@@ -416,11 +608,24 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
                         className="px-2.5 py-1.5 rounded-lg bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 text-xs font-mono text-stone-800 dark:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                       >
                         <option value="">Choose a card...</option>
-                        {TAROT_CARDS.filter((c) => c.id !== otherCard?.id).map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.name}
-                          </option>
-                        ))}
+                        {favoriteCards.filter((c) => c.id !== otherCard?.id).length > 0 && (
+                          <optgroup label="Favorite Cards">
+                            {favoriteCards
+                              .filter((c) => c.id !== otherCard?.id)
+                              .map((c) => (
+                                <option key={`fav-${c.id}`} value={c.id}>
+                                  ★ {c.name}
+                                </option>
+                              ))}
+                          </optgroup>
+                        )}
+                        <optgroup label="All 78 Deck Cards">
+                          {TAROT_CARDS.filter((c) => c.id !== otherCard?.id).map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </optgroup>
                       </select>
                     </div>
                   )}
@@ -465,6 +670,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
             flippedCardIds[card.id] !== undefined ? flippedCardIds[card.id] : showAllBacks;
           const compareIdx = compareCards.findIndex((c) => c.id === card.id);
           const isSelectedForCompare = compareIdx !== -1;
+          const isFavorited = favoriteSet.has(card.id);
 
           return (
             <div
@@ -538,7 +744,7 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
                   setSearchError(null);
                 }}
                 aria-label={`Inspect ${card.name}`}
-                className="w-full text-left flex flex-col justify-between flex-1 rounded-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                className="w-full text-left rounded-t-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
               >
                 <div className="aspect-[3/5] w-full relative rounded-t-2xl p-1">
                   <TarotCardFlip
@@ -549,20 +755,59 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
                     className="rounded-xl"
                   />
                 </div>
-
-                <div className="p-3 w-full bg-white dark:bg-stone-950 space-y-1 border-t border-amber-800/10 dark:border-amber-500/10 rounded-b-2xl">
-                  <h4 className="font-serif text-xs font-medium text-stone-900 dark:text-amber-100 truncate">
-                    {card.name}
-                  </h4>
-                  <div className="flex flex-wrap gap-1">
-                    {card.keywords.slice(0, 2).map((kw, i) => (
-                      <span key={i} className="text-[9px] font-mono text-stone-600 dark:text-stone-400 bg-[#f4efe4] dark:bg-stone-900 px-1.5 py-0.5 rounded">
-                        {kw}
-                      </span>
-                    ))}
-                  </div>
-                </div>
               </button>
+
+              <div className="p-3 w-full bg-white dark:bg-stone-950 space-y-1.5 border-t border-amber-800/10 dark:border-amber-500/10 rounded-b-2xl">
+                <div className="flex items-center justify-between gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isCompareMode && compareCards.length < 2) {
+                        handleToggleCompareCard(card);
+                        return;
+                      }
+                      setActiveCardModal(card);
+                      setIsCardFlippedToBack(isFaceDown);
+                      setIsReversedPreview(false);
+                      setWebAnalysis(null);
+                      setWebSources([]);
+                      setSearchError(null);
+                    }}
+                    className="text-left min-w-0 flex-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded"
+                  >
+                    <h4 className="font-serif text-xs font-medium text-stone-900 dark:text-amber-100 truncate">
+                      {card.name}
+                    </h4>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFavorite(card.id)}
+                    aria-pressed={isFavorited}
+                    aria-label={
+                      isFavorited
+                        ? `Remove ${card.name} from Favorite Cards`
+                        : `Add ${card.name} to Favorite Cards`
+                    }
+                    title={isFavorited ? 'Remove from Favorite Cards' : 'Save to Favorite Cards'}
+                    className={`p-1.5 rounded-lg transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                      isFavorited
+                        ? 'text-rose-600 dark:text-rose-400 bg-rose-500/10'
+                        : 'text-stone-400 dark:text-stone-500 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10'
+                    }`}
+                  >
+                    <Heart className={`w-3.5 h-3.5 ${isFavorited ? 'fill-current' : ''}`} />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap gap-1">
+                  {card.keywords.slice(0, 2).map((kw, i) => (
+                    <span key={i} className="text-[9px] font-mono text-stone-600 dark:text-stone-400 bg-[#f4efe4] dark:bg-stone-900 px-1.5 py-0.5 rounded">
+                      {kw}
+                    </span>
+                  ))}
+                </div>
+              </div>
             </div>
           );
         })}
@@ -650,6 +895,24 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
                   >
                     <RotateCw className="w-3 h-3" />
                     <span>{isReversedPreview ? 'Reversed Meaning' : 'Upright Meaning'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleToggleFavorite(activeCardModal.id)}
+                    aria-pressed={favoriteSet.has(activeCardModal.id)}
+                    className={`px-3 py-1.5 rounded-full border text-[11px] font-mono flex items-center gap-1.5 transition-colors ${
+                      favoriteSet.has(activeCardModal.id)
+                        ? 'bg-rose-600 dark:bg-rose-500 text-white border-rose-700 dark:border-rose-400 font-semibold'
+                        : 'bg-white dark:bg-stone-950 border-amber-800/20 dark:border-amber-500/35 text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-stone-800'
+                    }`}
+                  >
+                    <Heart
+                      className={`w-3 h-3 ${favoriteSet.has(activeCardModal.id) ? 'fill-current' : ''}`}
+                    />
+                    <span>
+                      {favoriteSet.has(activeCardModal.id) ? 'Favorited' : 'Save to Favorites'}
+                    </span>
                   </button>
 
                   <button
@@ -856,6 +1119,8 @@ export const CardLibrary: React.FC<CardLibraryProps> = ({
           isStaff={isStaff}
           staffRole={staffRole}
           cardLoreMap={cardLoreMap}
+          favoriteCardIds={favoriteCardIds}
+          onToggleFavorite={handleToggleFavorite}
           onSelectCardA={(next) =>
             setCompareCards((prev) => [next, prev[1] || next])
           }

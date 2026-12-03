@@ -33,6 +33,7 @@ import { ReadingEntranceAnimation } from './ReadingEntranceAnimation';
 import { ReadingListenButton } from './ReadingListenButton';
 import { ReadingTagsEditor } from './ReadingTagsEditor';
 import { MoonPhaseDisplay } from './MoonPhaseDisplay';
+import { AmbientSoundscapeBar } from './AmbientSoundscapeBar';
 import { buildReadingPermalink } from '../utils/readingPermalink';
 import { publishSharedReading } from '../utils/firestoreService';
 import { motion, useReducedMotion } from 'motion/react';
@@ -78,6 +79,7 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
   const [inspectedCard, setInspectedCard] = useState<DrawnCard | null>(null);
   const [isInspectedFlipped, setIsInspectedFlipped] = useState<boolean>(false);
   const [resultAnimationKey, setResultAnimationKey] = useState<number>(0);
+  const [isNarrationPlaying, setIsNarrationPlaying] = useState<boolean>(false);
 
   const shuffleTimerRef = useRef<number | null>(null);
   const readingResultRef = useRef<HTMLDivElement | null>(null);
@@ -377,6 +379,9 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
 
       {/* Current Lunar Cycle & Practitioner Guidance */}
       <MoonPhaseDisplay onApplyLunarPrompt={(prompt) => setQuestion(prompt)} />
+
+      {/* Ambient Sanctuary Soundscapes (Forest, Rain, Meditation Bowl, Night Sanctuary) */}
+      <AmbientSoundscapeBar isNarrationPlaying={isNarrationPlaying} />
 
       {/* Step 1: Spread & Intention Config */}
       <div className="p-6 sm:p-8 rounded-3xl bg-white/95 dark:bg-stone-900/80 border border-amber-800/15 dark:border-amber-500/20 shadow-lg dark:shadow-none space-y-6">
@@ -735,6 +740,7 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
                 readingKey={`${currentReadingId ?? 'reading'}-${resultAnimationKey}`}
                 spreadName={selectedSpread.name}
                 readingResponse={readingResponse}
+                onPlaybackStateChange={setIsNarrationPlaying}
               />
 
               <button
