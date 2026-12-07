@@ -4,6 +4,7 @@ import {
   CartItem,
   DailyCardDraw,
   JournalEntry,
+  OrderRecord,
   ReadingHistoryEntry,
   TarotCard,
   UiThemeMode,
@@ -59,6 +60,7 @@ const READING_HISTORY_STORAGE_PREFIX = 'ankita_reading_history_v1_';
 const USER_STORAGE_KEY = 'ankita_user_profile_v1';
 const CART_STORAGE_KEY = 'ankita_cart_items_v1';
 const APPOINTMENTS_STORAGE_PREFIX = 'ankita_appointments_v1_';
+const ORDERS_STORAGE_PREFIX = 'ankita_orders_v1_';
 
 const DEFAULT_DEMO_USER: User = {
   id: 'demo_seeker_888',
@@ -133,6 +135,27 @@ export function saveAppointments(userId: string | undefined, appointments: Appoi
   }
 }
 
+export function loadOrders(userId?: string): OrderRecord[] {
+  const key = `${ORDERS_STORAGE_PREFIX}${userId || 'guest'}`;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveOrders(userId: string | undefined, orders: OrderRecord[]): void {
+  const key = `${ORDERS_STORAGE_PREFIX}${userId || 'guest'}`;
+  try {
+    localStorage.setItem(key, JSON.stringify(orders.slice(0, 50)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export interface ArchivedDailyAffirmation {
   cardId: string;
   isReversed: boolean;
@@ -157,6 +180,10 @@ export function loadDailyCardArchive(userId?: string): DailyCardDraw[] {
         typeof item.cardId === 'string' &&
         validIds.has(item.cardId)
       ) {
+        const cleanedMood =
+          typeof item.mood === 'string' && item.mood.trim()
+            ? item.mood.trim().slice(0, 60)
+            : undefined;
         byDate.set(item.date, {
           date: item.date,
           cardId: item.cardId,
@@ -167,6 +194,7 @@ export function loadDailyCardArchive(userId?: string): DailyCardDraw[] {
             typeof item.drawnAt === 'string'
               ? item.drawnAt
               : new Date(`${item.date}T09:00:00`).toISOString(),
+          ...(cleanedMood ? { mood: cleanedMood } : {}),
         });
       }
     }
@@ -194,6 +222,71 @@ export function saveDailyCardToArchive(
     // Ignore storage quota errors
   }
   return merged;
+}
+
+export function updateDailyCardMood(
+  userId: string | undefined,
+  date: string,
+  mood?: string,
+  fallbackDraw?: DailyCardDraw | null
+): DailyCardDraw | null {
+  const cleanedMood = typeof mood === 'string' && mood.trim() ? mood.trim().slice(0, 60) : undefined;
+  const archiveKey = `${DAILY_CARD_ARCHIVE_STORAGE_PREFIX}${userId || 'guest'}`;
+  const dailyKey = `${DAILY_CARD_STORAGE_PREFIX}${userId || 'guest'}`;
+
+  let updatedDraw: DailyCardDraw | null = null;
+
+  try {
+    const existingArchive = loadDailyCardArchive(userId);
+    const byDate = new Map<string, DailyCardDraw>();
+    for (const item of existingArchive) {
+      byDate.set(item.date, item);
+    }
+
+    const target = byDate.get(date) || (fallbackDraw && fallbackDraw.date === date ? fallbackDraw : null);
+    if (target) {
+      const next: DailyCardDraw = {
+        date: target.date,
+        cardId: target.cardId,
+        isReversed: target.isReversed,
+        interpretation: target.interpretation,
+        drawnAt: target.drawnAt,
+        ...(cleanedMood ? { mood: cleanedMood } : {}),
+      };
+      byDate.set(date, next);
+      updatedDraw = next;
+      const merged = Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+      localStorage.setItem(archiveKey, JSON.stringify(merged));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  try {
+    const rawDaily = localStorage.getItem(dailyKey);
+    if (rawDaily) {
+      const parsed = JSON.parse(rawDaily) as Partial<DailyCardDraw>;
+      if (parsed && parsed.date === date && parsed.cardId) {
+        const nextDaily: DailyCardDraw = {
+          date: parsed.date,
+          cardId: parsed.cardId,
+          isReversed: Boolean(parsed.isReversed),
+          interpretation: typeof parsed.interpretation === 'string' ? parsed.interpretation : '',
+          drawnAt:
+            typeof parsed.drawnAt === 'string'
+              ? parsed.drawnAt
+              : new Date(`${date}T09:00:00`).toISOString(),
+          ...(cleanedMood ? { mood: cleanedMood } : {}),
+        };
+        localStorage.setItem(dailyKey, JSON.stringify(nextDaily));
+        updatedDraw = nextDaily;
+      }
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+
+  return updatedDraw;
 }
 
 export function mergeDailyCardArchive(
@@ -224,6 +317,10 @@ export function mergeDailyCardArchive(
     const interpretation =
       (entry.dailyInterpretation && entry.dailyInterpretation.trim()) ||
       (matchedCard ? buildDailyInterpretation(matchedCard, firstCard.isReversed) : '');
+    const cleanedMood =
+      typeof entry.mood === 'string' && entry.mood.trim()
+        ? entry.mood.trim().slice(0, 60)
+        : undefined;
 
     byDate.set(dateKey, {
       date: dateKey,
@@ -231,14 +328,20 @@ export function mergeDailyCardArchive(
       isReversed: Boolean(firstCard.isReversed),
       interpretation,
       drawnAt: entry.timestamp,
+      ...(cleanedMood ? { mood: cleanedMood } : {}),
     });
   }
 
   for (const archived of loadDailyCardArchive(userId)) {
-    if (!byDate.has(archived.date)) {
+    const existing = byDate.get(archived.date);
+    if (!existing) {
       byDate.set(archived.date, archived);
-    } else if (archived.interpretation && !byDate.get(archived.date)?.interpretation) {
-      byDate.set(archived.date, archived);
+    } else {
+      byDate.set(archived.date, {
+        ...existing,
+        interpretation: existing.interpretation || archived.interpretation,
+        ...(existing.mood ? { mood: existing.mood } : archived.mood ? { mood: archived.mood } : {}),
+      });
     }
   }
 

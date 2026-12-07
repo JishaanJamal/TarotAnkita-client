@@ -11,6 +11,7 @@
 8. **Shared Reading Permalink Isolation**: `/shared_readings/{shareId}` contains zero PII (no email, phone, or displayName), forbids `list` queries (`allow list: if false`), permits `get` only by exact valid ID, and allows `create`/`update`/`delete` solely by the verified owner matching `ownerUid == request.auth.uid`.
 9. **Staff-Only Lore Visual Generation & URL Storage**: Generating visual interpretations for custom card lore entries (`/api/staff/generate-lore-visual`) strictly requires verified Owner or Admin Firebase ID token authentication; Firestore `/privileged_card_lore/{cardId}` stores only bounded URL/metadata strings (`customVisualUrl` <= 500 chars, `customVisualPrompt` <= 1200 chars, `customVisualStyle` <= 80 chars, `isCustomEntry` bool) and never raw media payloads.
 10. **Reflective Journal Entry Privacy**: `/users/{userId}/journal_entries/{entryId}` is strictly scoped to `request.auth.uid == userId` with Master Gate parent `/users/{userId}` verification, immutable `id`/`userId`/`dateKey`/`createdAt`, bounded arrays (`cardIds` & `cardNames` <= 10), and bounded response text (<= 8000 chars).
+11. **Paid Deck Order & Receipt Immutability**: `/users/{userId}/orders/{orderId}` is strictly scoped to `request.auth.uid == userId` with Master Gate parent `/users/{userId}` verification, requires `paymentStatus == 'paid'`, positive `total >= 1`, bounded shipping address fields, and forbids client updates/deletes (`allow update, delete: if false`) so payment amounts and references cannot be altered.
 
 ## 2. Adversarial "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Unauthenticated read of `/privileged_card_lore/0-the-fool`**: `auth = null` -> DENIED.
@@ -26,3 +27,5 @@
 11. **Terminal State Bypass on Cancelled Appointment**: `PATCH /users/u1/appointments/a1` changing `status` from `'cancelled'` back to `'confirmed'` -> DENIED.
 12. **Denial-of-Wallet Oversized String**: `POST /privileged_card_lore/0-the-fool` by staff with `completeInfo` > 4000 chars -> DENIED.
 13. **Shared Reading Enumeration / Hijack**: `LIST /shared_readings` or `PATCH /shared_readings/{shareId}` by non-owner -> DENIED.
+14. **Tampered or Unpaid Deck Order Mutation**: `PATCH /users/u1/orders/ord1` altering `total` or `POST` with `paymentStatus: "pending"` -> DENIED.
+

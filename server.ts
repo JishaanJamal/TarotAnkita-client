@@ -5,30 +5,28 @@ import fs from 'fs';
 import path from 'path';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { PRIVILEGED_CARD_LORE, READING_PATTERNS } from './server/privilegedCatalog';
+import {
+  AUTHORITATIVE_SERVICES,
+  detectCardBrand,
+  FREE_SHIPPING_THRESHOLD_USD,
+  generateOrderNumber,
+  generateTransactionReference,
+  getLedgerTransaction,
+  getStripeClient,
+  isStripeConfigured,
+  isStripeWebhookConfigured,
+  isValidEmailAddress,
+  PaymentMethodKind,
+  PaymentTransactionRecord,
+  saveLedgerTransaction,
+  STANDARD_SHIPPING_FEE_USD,
+  validateAndComputeDeckCart,
+  validateDirectPaymentPayload,
+  validateShippingAddress,
+} from './server/paymentGateway';
 
 const GEMINI_MODEL = 'gemini-4-hydrogen';
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
-
-const AUTHORITATIVE_SERVICES: Record<
-  string,
-  { name: string; durationMinutes: number; price: number }
-> = {
-  srv_30min: {
-    name: '30-Minute Focused Intuitive Reading',
-    durationMinutes: 30,
-    price: 75,
-  },
-  srv_60min: {
-    name: '60-Minute Soul Purpose & Life Path Reading',
-    durationMinutes: 60,
-    price: 135,
-  },
-  srv_75min: {
-    name: '75-Minute Relationship & Partnership Alignment',
-    durationMinutes: 75,
-    price: 180,
-  },
-};
 
 function getAppBaseUrl(): string {
   const raw = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
@@ -188,6 +186,60 @@ function formatGeminiErrorResponse(err: any, fallbackMessage: string): { status:
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
+
+  // Stripe Webhook must receive the raw unparsed request body before express.json()
+  app.post(
+    '/api/payments/webhook',
+    express.raw({ type: 'application/json' }),
+    (req: Request, res: Response) => {
+      const stripe = getStripeClient();
+      const webhookSecret = (process.env.STRIPE_WEBHOOK_SECRET || '').trim();
+
+      if (!stripe || !webhookSecret) {
+        res.status(503).json({ error: 'Stripe webhook secret is not configured.' });
+        return;
+      }
+
+      const signatureHeader = req.headers['stripe-signature'];
+      if (typeof signatureHeader !== 'string' || !signatureHeader) {
+        res.status(400).json({ error: 'Missing stripe-signature header.' });
+        return;
+      }
+
+      let event;
+      try {
+        event = stripe.webhooks.constructEvent(req.body as Buffer, signatureHeader, webhookSecret);
+      } catch (err) {
+        console.error('Stripe webhook signature verification failed:', err);
+        res.status(400).json({ error: 'Invalid webhook signature.' });
+        return;
+      }
+
+      if (event.type === 'checkout.session.completed') {
+        const session = event.data.object;
+        const ledgerRecord = getLedgerTransaction(session.id);
+        if (ledgerRecord) {
+          ledgerRecord.status = session.payment_status === 'paid' ? 'paid' : ledgerRecord.status;
+          if (typeof session.payment_intent === 'string') {
+            ledgerRecord.stripePaymentIntentId = session.payment_intent;
+          }
+          if (!ledgerRecord.paidAt && session.payment_status === 'paid') {
+            ledgerRecord.paidAt = new Date().toISOString();
+          }
+          saveLedgerTransaction(ledgerRecord);
+        }
+      } else if (event.type === 'checkout.session.expired') {
+        const session = event.data.object;
+        const ledgerRecord = getLedgerTransaction(session.id);
+        if (ledgerRecord && ledgerRecord.status === 'pending') {
+          ledgerRecord.status = 'expired';
+          saveLedgerTransaction(ledgerRecord);
+        }
+      }
+
+      res.json({ received: true });
+    }
+  );
 
   app.use(express.json({ limit: '1mb' }));
 
@@ -1764,138 +1816,615 @@ Design Requirements for "svgMarkup":
     res.json({ ok: true });
   });
 
-  // ==================== ONLINE APPOINTMENT PAYMENT ROUTES ====================
-  app.get('/api/appointments/payment-config', (_req: Request, res: Response) => {
-    res.json({
-      stripeConfigured: Boolean((process.env.STRIPE_SECRET_KEY || '').trim()),
+  // ==================== UNIFIED END-TO-END PAYMENT GATEWAY ROUTES ====================
+  const buildPaymentConfigPayload = () => {
+    const stripeReady = isStripeConfigured();
+    return {
+      stripeConfigured: stripeReady,
+      stripeWebhookConfigured: isStripeWebhookConfigured(),
       currency: 'USD',
+      freeShippingThreshold: FREE_SHIPPING_THRESHOLD_USD,
+      standardShippingFee: STANDARD_SHIPPING_FEE_USD,
+      supportedMethods: stripeReady ? ['card', 'upi', 'stripe'] : ['card', 'upi'],
+    };
+  };
+
+  app.get('/api/payments/config', (_req: Request, res: Response) => {
+    res.json(buildPaymentConfigPayload());
+  });
+
+  app.get('/api/appointments/payment-config', (_req: Request, res: Response) => {
+    res.json(buildPaymentConfigPayload());
+  });
+
+  const handleAppointmentCheckout = async (body: any, res: Response) => {
+    const {
+      serviceId,
+      date,
+      timeSlot,
+      customerName,
+      customerEmail,
+      customerPhone,
+      notes,
+      paymentMethod,
+      cardholderName,
+      cardNumber,
+      cardLast4,
+      cardExpiry,
+      cardCvc,
+      cardCvcValid,
+      upiId,
+      nonRefundableAcknowledged,
+    } = body ?? {};
+
+    const service = typeof serviceId === 'string' ? AUTHORITATIVE_SERVICES[serviceId] : undefined;
+    if (!service) {
+      res.status(400).json({ error: 'Selected appointment service is invalid.' });
+      return;
+    }
+
+    if (nonRefundableAcknowledged !== true) {
+      res.status(400).json({
+        error:
+          'You must acknowledge the non-refundable disclaimer: "Amount would not refundable in case you are unable to join the call on the slot that you have selected".',
+      });
+      return;
+    }
+
+    if (typeof date !== 'string' || !date.trim() || typeof timeSlot !== 'string' || !timeSlot.trim()) {
+      res.status(400).json({ error: 'Appointment date and time slot are required.' });
+      return;
+    }
+
+    if (typeof customerName !== 'string' || !customerName.trim() || !isValidEmailAddress(customerEmail)) {
+      res.status(400).json({ error: 'Valid customer name and email address are required.' });
+      return;
+    }
+
+    const method: PaymentMethodKind =
+      paymentMethod === 'upi' ? 'upi' : paymentMethod === 'stripe' ? 'stripe' : 'card';
+
+    const cleanCustomerName = customerName.trim().slice(0, 100);
+    const cleanCustomerEmail = customerEmail.trim().slice(0, 160);
+    const cleanCustomerPhone = typeof customerPhone === 'string' ? customerPhone.trim().slice(0, 32) : '';
+    const cleanNotes = typeof notes === 'string' && notes.trim() ? notes.trim().slice(0, 1000) : undefined;
+    const cleanDate = date.trim().slice(0, 20);
+    const cleanTimeSlot = timeSlot.trim().slice(0, 32);
+
+    if (method === 'stripe') {
+      const stripe = getStripeClient();
+      if (!stripe) {
+        res.status(503).json({
+          error: 'Stripe Checkout is not configured yet. Please select Card or UPI, or add STRIPE_SECRET_KEY in Settings > Secrets.',
+        });
+        return;
+      }
+
+      const appUrl = getAppBaseUrl();
+      const paymentReference = generateTransactionReference('stripe_apt');
+
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: cleanCustomerEmail,
+        success_url: `${appUrl}/?payment=success&kind=appointment&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${appUrl}/?payment=cancelled&kind=appointment`,
+        line_items: [
+          {
+            price_data: {
+              currency: 'usd',
+              product_data: {
+                name: service.name,
+                description: `${cleanDate} at ${cleanTimeSlot} — Non-refundable if unable to join selected slot`,
+              },
+              unit_amount: service.price * 100,
+            },
+            quantity: 1,
+          },
+        ],
+        metadata: {
+          kind: 'appointment',
+          serviceId: service.id,
+          date: cleanDate,
+          timeSlot: cleanTimeSlot,
+          customerName: cleanCustomerName,
+          paymentReference,
+        },
+      });
+
+      if (!session.url) {
+        res.status(502).json({ error: 'Unable to initialize Stripe Checkout session.' });
+        return;
+      }
+
+      const pendingRecord: PaymentTransactionRecord = {
+        id: session.id,
+        kind: 'appointment',
+        status: 'pending',
+        gatewayMode: 'stripe',
+        paymentMethod: 'Stripe Checkout',
+        paymentReference: session.id,
+        stripeSessionId: session.id,
+        currency: 'USD',
+        subtotal: service.price,
+        shipping: 0,
+        total: service.price,
+        customerName: cleanCustomerName,
+        customerEmail: cleanCustomerEmail,
+        appointment: {
+          serviceId: service.id,
+          serviceName: service.name,
+          durationMinutes: service.durationMinutes,
+          date: cleanDate,
+          timeSlot: cleanTimeSlot,
+          customerPhone: cleanCustomerPhone,
+          ...(cleanNotes ? { notes: cleanNotes } : {}),
+          nonRefundableAcknowledged: true,
+        },
+        createdAt: new Date().toISOString(),
+      };
+      saveLedgerTransaction(pendingRecord);
+
+      res.json({
+        status: 'redirect',
+        checkoutUrl: session.url,
+        sessionId: session.id,
+        paymentReference: session.id,
+        paymentAmount: service.price,
+        currency: 'USD',
+      });
+      return;
+    }
+
+    const validation = validateDirectPaymentPayload({
+      method,
+      cardholderName,
+      cardNumber,
+      cardLast4,
+      cardExpiry,
+      cardCvc,
+      cardCvcValid,
+      upiId,
     });
+
+    if ('error' in validation) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const paymentReference = generateTransactionReference(method === 'upi' ? 'upi' : 'pay');
+    const paidAt = new Date().toISOString();
+
+    const paidRecord: PaymentTransactionRecord = {
+      id: paymentReference,
+      kind: 'appointment',
+      status: 'paid',
+      gatewayMode: 'direct_gateway',
+      paymentMethod: validation.methodLabel.slice(0, 40),
+      paymentReference,
+      currency: 'USD',
+      subtotal: service.price,
+      shipping: 0,
+      total: service.price,
+      customerName: cleanCustomerName,
+      customerEmail: cleanCustomerEmail,
+      appointment: {
+        serviceId: service.id,
+        serviceName: service.name,
+        durationMinutes: service.durationMinutes,
+        date: cleanDate,
+        timeSlot: cleanTimeSlot,
+        customerPhone: cleanCustomerPhone,
+        ...(cleanNotes ? { notes: cleanNotes } : {}),
+        nonRefundableAcknowledged: true,
+      },
+      createdAt: paidAt,
+      paidAt,
+    };
+    saveLedgerTransaction(paidRecord);
+
+    res.json({
+      status: 'paid',
+      gatewayMode: 'direct_gateway',
+      paymentAmount: service.price,
+      currency: 'USD',
+      paymentMethod: paidRecord.paymentMethod,
+      paymentReference,
+      nonRefundableAcknowledged: true,
+      paidAt,
+    });
+  };
+
+  const handleDeckOrderCheckout = async (body: any, res: Response) => {
+    const {
+      items,
+      customerName,
+      customerEmail,
+      shippingAddress,
+      giftNote,
+      paymentMethod,
+      cardholderName,
+      cardNumber,
+      cardLast4,
+      cardExpiry,
+      cardCvc,
+      cardCvcValid,
+      upiId,
+    } = body ?? {};
+
+    const cartCalc = validateAndComputeDeckCart(items);
+    if ('error' in cartCalc) {
+      res.status(400).json({ error: cartCalc.error });
+      return;
+    }
+
+    if (typeof customerName !== 'string' || customerName.trim().length < 2 || !isValidEmailAddress(customerEmail)) {
+      res.status(400).json({ error: 'Valid full name and email address are required.' });
+      return;
+    }
+
+    const addressResult = validateShippingAddress(shippingAddress);
+    if ('error' in addressResult) {
+      res.status(400).json({ error: addressResult.error });
+      return;
+    }
+
+    const method: PaymentMethodKind =
+      paymentMethod === 'upi' ? 'upi' : paymentMethod === 'stripe' ? 'stripe' : 'card';
+
+    const cleanCustomerName = customerName.trim().slice(0, 100);
+    const cleanCustomerEmail = customerEmail.trim().slice(0, 160);
+    const cleanGiftNote = typeof giftNote === 'string' && giftNote.trim() ? giftNote.trim().slice(0, 500) : undefined;
+    const orderNumber = generateOrderNumber();
+
+    if (method === 'stripe') {
+      const stripe = getStripeClient();
+      if (!stripe) {
+        res.status(503).json({
+          error: 'Stripe Checkout is not configured yet. Please pay using Card or UPI, or configure STRIPE_SECRET_KEY.',
+        });
+        return;
+      }
+
+      const appUrl = getAppBaseUrl();
+      const lineItems = cartCalc.items.map((item) => ({
+        price_data: {
+          currency: 'usd',
+          product_data: {
+            name: item.name,
+            description: 'Ankita Swami 350 GSM Linen Tarot Deck Collection',
+          },
+          unit_amount: item.unitPrice * 100,
+        },
+        quantity: item.quantity,
+      }));
+
+      if (cartCalc.shipping > 0) {
+        lineItems.push({
+          price_data: {
+            currency: 'usd',
+            product_data: {
+              name: 'Tracked Global Shipping',
+              description: `Standard tracked delivery (Free on orders $${FREE_SHIPPING_THRESHOLD_USD}+)`,
+            },
+            unit_amount: cartCalc.shipping * 100,
+          },
+          quantity: 1,
+        });
+      }
+
+      const session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        customer_email: cleanCustomerEmail,
+        success_url: `${appUrl}/?payment=success&kind=deck_order&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${appUrl}/?payment=cancelled&kind=deck_order`,
+        line_items: lineItems,
+        metadata: {
+          kind: 'deck_order',
+          orderNumber,
+          customerName: cleanCustomerName,
+          city: addressResult.address.city,
+          country: addressResult.address.country,
+        },
+      });
+
+      if (!session.url) {
+        res.status(502).json({ error: 'Unable to initialize Stripe Checkout session.' });
+        return;
+      }
+
+      const pendingRecord: PaymentTransactionRecord = {
+        id: session.id,
+        kind: 'deck_order',
+        status: 'pending',
+        gatewayMode: 'stripe',
+        paymentMethod: 'Stripe Checkout',
+        paymentReference: session.id,
+        stripeSessionId: session.id,
+        currency: 'USD',
+        subtotal: cartCalc.subtotal,
+        shipping: cartCalc.shipping,
+        total: cartCalc.total,
+        customerName: cleanCustomerName,
+        customerEmail: cleanCustomerEmail,
+        orderNumber,
+        items: cartCalc.items,
+        shippingAddress: addressResult.address,
+        ...(cleanGiftNote ? { giftNote: cleanGiftNote } : {}),
+        createdAt: new Date().toISOString(),
+      };
+      saveLedgerTransaction(pendingRecord);
+
+      res.json({
+        status: 'redirect',
+        checkoutUrl: session.url,
+        sessionId: session.id,
+        orderNumber,
+        items: cartCalc.items,
+        subtotal: cartCalc.subtotal,
+        shipping: cartCalc.shipping,
+        total: cartCalc.total,
+        currency: 'USD',
+      });
+      return;
+    }
+
+    const validation = validateDirectPaymentPayload({
+      method,
+      cardholderName,
+      cardNumber,
+      cardLast4,
+      cardExpiry,
+      cardCvc,
+      cardCvcValid,
+      upiId,
+    });
+
+    if ('error' in validation) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+
+    const paymentReference = generateTransactionReference(method === 'upi' ? 'upi_ord' : 'pay_ord');
+    const orderId = `ord_${crypto.randomBytes(6).toString('hex')}`;
+    const paidAt = new Date().toISOString();
+
+    const paidRecord: PaymentTransactionRecord = {
+      id: orderId,
+      kind: 'deck_order',
+      status: 'paid',
+      gatewayMode: 'direct_gateway',
+      paymentMethod: validation.methodLabel.slice(0, 40),
+      paymentReference,
+      currency: 'USD',
+      subtotal: cartCalc.subtotal,
+      shipping: cartCalc.shipping,
+      total: cartCalc.total,
+      customerName: cleanCustomerName,
+      customerEmail: cleanCustomerEmail,
+      orderNumber,
+      items: cartCalc.items,
+      shippingAddress: addressResult.address,
+      ...(cleanGiftNote ? { giftNote: cleanGiftNote } : {}),
+      createdAt: paidAt,
+      paidAt,
+    };
+    saveLedgerTransaction(paidRecord);
+
+    res.json({
+      status: 'paid',
+      gatewayMode: 'direct_gateway',
+      orderId,
+      orderNumber,
+      items: cartCalc.items,
+      subtotal: cartCalc.subtotal,
+      shipping: cartCalc.shipping,
+      total: cartCalc.total,
+      currency: 'USD',
+      customerName: cleanCustomerName,
+      customerEmail: cleanCustomerEmail,
+      shippingAddress: addressResult.address,
+      ...(cleanGiftNote ? { giftNote: cleanGiftNote } : {}),
+      paymentMethod: paidRecord.paymentMethod,
+      paymentReference,
+      paidAt,
+    });
+  };
+
+  app.post('/api/payments/checkout-session', async (req: Request, res: Response) => {
+    try {
+      const kind = req.body?.kind;
+      if (kind === 'deck_order') {
+        await handleDeckOrderCheckout(req.body, res);
+        return;
+      }
+      if (kind === 'appointment') {
+        await handleAppointmentCheckout(req.body, res);
+        return;
+      }
+      res.status(400).json({ error: 'Checkout kind must be "deck_order" or "appointment".' });
+    } catch (err) {
+      console.error('Error in /api/payments/checkout-session:', err);
+      res.status(500).json({ error: 'Unable to initialize or process checkout payment.' });
+    }
   });
 
   app.post('/api/appointments/process-payment', async (req: Request, res: Response) => {
     try {
-      const {
-        serviceId,
-        date,
-        timeSlot,
-        customerName,
-        customerEmail,
-        paymentMethod,
-        cardholderName,
-        cardLast4,
-        cardExpiry,
-        cardCvcValid,
-        upiId,
-        nonRefundableAcknowledged,
-      } = req.body ?? {};
-
-      const service = typeof serviceId === 'string' ? AUTHORITATIVE_SERVICES[serviceId] : undefined;
-      if (!service) {
-        res.status(400).json({ error: 'Selected appointment service is invalid.' });
-        return;
-      }
-
-      if (nonRefundableAcknowledged !== true) {
-        res.status(400).json({
-          error:
-            'You must acknowledge the non-refundable disclaimer: "Amount would not refundable in case you are unable to join the call on the slot that you have selected".',
-        });
-        return;
-      }
-
-      if (typeof date !== 'string' || !date.trim() || typeof timeSlot !== 'string' || !timeSlot.trim()) {
-        res.status(400).json({ error: 'Appointment date and time slot are required.' });
-        return;
-      }
-
-      if (typeof customerName !== 'string' || !customerName.trim() || typeof customerEmail !== 'string' || !customerEmail.includes('@')) {
-        res.status(400).json({ error: 'Valid customer name and email address are required.' });
-        return;
-      }
-
-      const method = paymentMethod === 'upi' ? 'upi' : paymentMethod === 'stripe' ? 'stripe' : 'card';
-
-      if (method === 'card') {
-        const cleanLast4 = typeof cardLast4 === 'string' ? cardLast4.replace(/\D/g, '') : '';
-        const cleanExp = typeof cardExpiry === 'string' ? cardExpiry.trim() : '';
-        const cleanHolder = typeof cardholderName === 'string' ? cardholderName.trim() : '';
-        if (!cleanHolder || cleanLast4.length !== 4 || !/^\d{2}\/\d{2}$/.test(cleanExp) || !cardCvcValid) {
-          res.status(400).json({ error: 'Please enter valid cardholder name, card number, expiry (MM/YY), and CVC.' });
-          return;
-        }
-      } else if (method === 'upi') {
-        const cleanUpi = typeof upiId === 'string' ? upiId.trim() : '';
-        if (!/^[a-zA-Z0-9.\-_]{2,}@[a-zA-Z0-9]{2,}$/.test(cleanUpi)) {
-          res.status(400).json({ error: 'Please enter a valid UPI ID (e.g. name@upi).' });
-          return;
-        }
-      }
-
-      const stripeKey = (process.env.STRIPE_SECRET_KEY || '').trim();
-      if (method === 'stripe' && stripeKey) {
-        const appUrl = getAppBaseUrl();
-        const stripeRes = await fetch('https://api.stripe.com/v1/checkout/sessions', {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${stripeKey}`,
-            'Content-Type': 'application/x-www-form-urlencoded',
-          },
-          body: new URLSearchParams({
-            mode: 'payment',
-            customer_email: customerEmail.trim(),
-            success_url: `${appUrl}/?payment=success&session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${appUrl}/?payment=cancelled`,
-            'line_items[0][price_data][currency]': 'usd',
-            'line_items[0][price_data][product_data][name]': service.name,
-            'line_items[0][price_data][product_data][description]': `${date} at ${timeSlot} — Non-refundable if unable to join selected slot`,
-            'line_items[0][price_data][unit_amount]': String(service.price * 100),
-            'line_items[0][quantity]': '1',
-          }).toString(),
-        });
-
-        const stripeData = (await stripeRes.json().catch(() => ({}))) as {
-          id?: string;
-          url?: string;
-          error?: { message?: string };
-        };
-
-        if (!stripeRes.ok || !stripeData.url) {
-          res.status(502).json({
-            error: stripeData.error?.message || 'Unable to initialize Stripe Checkout session.',
-          });
-          return;
-        }
-
-        res.json({
-          status: 'redirect',
-          checkoutUrl: stripeData.url,
-          paymentReference: stripeData.id,
-          paymentAmount: service.price,
-        });
-        return;
-      }
-
-      const paymentReference = `pay_${crypto.randomBytes(8).toString('hex')}`;
-      const paidAt = new Date().toISOString();
-      const methodLabel =
-        method === 'upi'
-          ? `UPI (${String(upiId).trim().slice(0, 30)})`
-          : `Card •••• ${String(cardLast4).replace(/\D/g, '').slice(-4)}`;
-
-      res.json({
-        status: 'paid',
-        paymentAmount: service.price,
-        currency: 'USD',
-        paymentMethod: methodLabel.slice(0, 40),
-        paymentReference,
-        nonRefundableAcknowledged: true,
-        paidAt,
-      });
+      await handleAppointmentCheckout(req.body, res);
     } catch (err) {
       console.error('Error in /api/appointments/process-payment:', err);
       res.status(500).json({ error: 'Unable to process online appointment payment.' });
     }
   });
+
+  app.post('/api/payments/verify-session', async (req: Request, res: Response) => {
+    try {
+      const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+      if (!sessionId || sessionId.length > 200) {
+        res.status(400).json({ error: 'A valid checkout sessionId is required.' });
+        return;
+      }
+
+      const ledgerRecord = getLedgerTransaction(sessionId);
+      const stripe = getStripeClient();
+
+      if (stripe && sessionId.startsWith('cs_')) {
+        const session = await stripe.checkout.sessions.retrieve(sessionId, {
+          expand: ['payment_intent'],
+        });
+
+        if (session.payment_status !== 'paid') {
+          res.status(402).json({
+            error: 'Stripe payment has not been completed yet.',
+            paymentStatus: session.payment_status,
+          });
+          return;
+        }
+
+        const paidAt = ledgerRecord?.paidAt || new Date().toISOString();
+        let methodLabel = 'Stripe Checkout';
+
+        if (
+          session.payment_intent &&
+          typeof session.payment_intent !== 'string' &&
+          'payment_method_types' in session.payment_intent
+        ) {
+          const pmTypes = session.payment_intent.payment_method_types;
+          if (Array.isArray(pmTypes) && pmTypes.length > 0) {
+            methodLabel = `Stripe (${pmTypes[0].toUpperCase()})`;
+          }
+        }
+
+        if (ledgerRecord) {
+          ledgerRecord.status = 'paid';
+          ledgerRecord.paidAt = paidAt;
+          ledgerRecord.paymentMethod = methodLabel.slice(0, 40);
+          if (typeof session.payment_intent === 'string') {
+            ledgerRecord.stripePaymentIntentId = session.payment_intent;
+          } else if (session.payment_intent?.id) {
+            ledgerRecord.stripePaymentIntentId = session.payment_intent.id;
+          }
+          saveLedgerTransaction(ledgerRecord);
+
+          res.json({
+            verified: true,
+            status: 'paid',
+            gatewayMode: 'stripe',
+            kind: ledgerRecord.kind,
+            orderId: ledgerRecord.kind === 'deck_order' ? `ord_${session.id.slice(-10)}` : undefined,
+            orderNumber: ledgerRecord.orderNumber,
+            items: ledgerRecord.items,
+            subtotal: ledgerRecord.subtotal,
+            shipping: ledgerRecord.shipping,
+            total: ledgerRecord.total,
+            currency: ledgerRecord.currency,
+            customerName: ledgerRecord.customerName,
+            customerEmail: ledgerRecord.customerEmail,
+            shippingAddress: ledgerRecord.shippingAddress,
+            giftNote: ledgerRecord.giftNote,
+            appointment: ledgerRecord.appointment,
+            paymentMethod: ledgerRecord.paymentMethod,
+            paymentReference: ledgerRecord.stripePaymentIntentId || session.id,
+            paidAt,
+          });
+          return;
+        }
+
+        // Stateless fallback if server restarted between Stripe redirect and return
+        const kind = session.metadata?.kind === 'appointment' ? 'appointment' : 'deck_order';
+        const amountDollars = typeof session.amount_total === 'number' ? session.amount_total / 100 : 0;
+
+        res.json({
+          verified: true,
+          status: 'paid',
+          gatewayMode: 'stripe',
+          kind,
+          orderId: kind === 'deck_order' ? `ord_${session.id.slice(-10)}` : undefined,
+          orderNumber: session.metadata?.orderNumber || generateOrderNumber(),
+          total: amountDollars,
+          subtotal: amountDollars,
+          shipping: 0,
+          currency: 'USD',
+          customerName: session.customer_details?.name || session.metadata?.customerName || 'Seeker',
+          customerEmail: session.customer_details?.email || session.customer_email || '',
+          paymentMethod: methodLabel.slice(0, 40),
+          paymentReference:
+            typeof session.payment_intent === 'string'
+              ? session.payment_intent
+              : session.payment_intent?.id || session.id,
+          paidAt,
+          metadata: session.metadata || {},
+        });
+        return;
+      }
+
+      if (!ledgerRecord) {
+        res.status(404).json({ error: 'Payment session not found or has expired.' });
+        return;
+      }
+
+      if (ledgerRecord.status !== 'paid') {
+        res.status(402).json({ error: 'Payment has not completed.', paymentStatus: ledgerRecord.status });
+        return;
+      }
+
+      res.json({
+        verified: true,
+        status: 'paid',
+        gatewayMode: ledgerRecord.gatewayMode,
+        kind: ledgerRecord.kind,
+        orderId: ledgerRecord.id,
+        orderNumber: ledgerRecord.orderNumber,
+        items: ledgerRecord.items,
+        subtotal: ledgerRecord.subtotal,
+        shipping: ledgerRecord.shipping,
+        total: ledgerRecord.total,
+        currency: ledgerRecord.currency,
+        customerName: ledgerRecord.customerName,
+        customerEmail: ledgerRecord.customerEmail,
+        shippingAddress: ledgerRecord.shippingAddress,
+        giftNote: ledgerRecord.giftNote,
+        appointment: ledgerRecord.appointment,
+        paymentMethod: ledgerRecord.paymentMethod,
+        paymentReference: ledgerRecord.paymentReference,
+        paidAt: ledgerRecord.paidAt,
+      });
+    } catch (err) {
+      console.error('Error in /api/payments/verify-session:', err);
+      res.status(500).json({ error: 'Unable to verify payment session.' });
+    }
+  });
+
+  app.get('/api/payments/receipt/:reference', (req: Request, res: Response) => {
+    const reference = String(req.params.reference || '').trim();
+    if (!reference || !/^[a-zA-Z0-9_\-]{4,160}$/.test(reference)) {
+      res.status(400).json({ error: 'Invalid payment reference format.' });
+      return;
+    }
+    const record = getLedgerTransaction(reference);
+    if (!record) {
+      res.status(404).json({ error: 'Receipt not found in active session ledger.' });
+      return;
+    }
+    res.json({
+      id: record.id,
+      kind: record.kind,
+      status: record.status,
+      gatewayMode: record.gatewayMode,
+      orderNumber: record.orderNumber,
+      subtotal: record.subtotal,
+      shipping: record.shipping,
+      total: record.total,
+      currency: record.currency,
+      paymentMethod: record.paymentMethod,
+      paymentReference: record.paymentReference,
+      paidAt: record.paidAt,
+      createdAt: record.createdAt,
+    });
+  });
+
+  // Unused detectCardBrand reference check if needed cleanly
+  void detectCardBrand;
 
   // Health check endpoint
   app.get('/api/health', (_req: Request, res: Response) => {

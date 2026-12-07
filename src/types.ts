@@ -131,6 +131,52 @@ export interface Appointment {
   createdAt: string;
 }
 
+export interface ShippingAddress {
+  street: string;
+  city: string;
+  state: string;
+  postalCode: string;
+  country: string;
+}
+
+export interface OrderLineItem {
+  editionId: string;
+  name: string;
+  unitPrice: number;
+  quantity: number;
+  lineTotal: number;
+}
+
+export interface OrderRecord {
+  id: string;
+  orderNumber: string;
+  items: OrderLineItem[];
+  subtotal: number;
+  shipping: number;
+  total: number;
+  currency: 'USD';
+  customerName: string;
+  customerEmail: string;
+  shippingAddress: ShippingAddress;
+  giftNote?: string;
+  status: 'confirmed' | 'processing' | 'shipped';
+  paymentStatus: 'paid';
+  paymentMethod: string;
+  paymentReference: string;
+  gatewayMode: 'stripe' | 'direct_gateway';
+  paidAt: string;
+  createdAt: string;
+}
+
+export interface PaymentGatewayConfig {
+  stripeConfigured: boolean;
+  stripeWebhookConfigured?: boolean;
+  currency: string;
+  freeShippingThreshold: number;
+  standardShippingFee: number;
+  supportedMethods: ('card' | 'upi' | 'stripe')[];
+}
+
 export interface SearchCitation {
   title: string;
   url: string;
@@ -157,6 +203,7 @@ export interface DailyCardDraw {
   isReversed: boolean;
   interpretation: string;
   drawnAt: string; // ISO timestamp
+  mood?: string;
 }
 
 export interface ReadingHistoryCard {

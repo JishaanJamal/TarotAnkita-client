@@ -20,9 +20,19 @@ import {
   Quote,
   Copy,
   CalendarDays,
+  Heart,
 } from 'lucide-react';
-import { DailyCardDraw, PrivilegedCardLore, ReadingHistoryEntry, StaffRoleType, TarotCard } from '../types';
+import {
+  DailyCardDraw,
+  PrivilegedCardLore,
+  READING_MOODS,
+  ReadingHistoryEntry,
+  StaffRoleType,
+  TarotCard,
+  UiThemeMode,
+} from '../types';
 import { formatReadableDate, saveDailyAffirmationByDate } from '../utils/tarotStorage';
+import { getMoodColor } from '../utils/moodColors';
 import { buildReadingPermalink, copyTextToClipboard } from '../utils/readingPermalink';
 import { publishSharedReading } from '../utils/firestoreService';
 import { getLunarCycleSnapshot } from '../utils/lunarCycle';
@@ -40,9 +50,11 @@ interface DailyCardWidgetProps {
   card: TarotCard | null;
   cardBackImage: string;
   selectedThemeId: string;
+  uiTheme?: UiThemeMode;
   staffRole: StaffRoleType | null;
   verifiedUserId?: string;
   privilegedLore?: PrivilegedCardLore;
+  onLogMood?: (date: string, mood?: string) => void;
   onNavigateTab: (tab: string) => void;
   onOpenDailyArchive?: () => void;
 }
@@ -127,9 +139,11 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
   card,
   cardBackImage,
   selectedThemeId,
+  uiTheme = 'stone' as UiThemeMode,
   staffRole,
   verifiedUserId,
   privilegedLore,
+  onLogMood,
   onNavigateTab,
   onOpenDailyArchive,
 }) => {
@@ -882,6 +896,16 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
                         </>
                       )}
                     </span>
+                    {dailyDraw.mood && (
+                      <span className="inline-flex items-center gap-1.5 text-xs font-mono text-stone-800 dark:text-amber-100 px-2.5 py-0.5 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30">
+                        <span
+                          aria-hidden="true"
+                          className="w-2.5 h-2.5 rounded-sm shrink-0"
+                          style={{ backgroundColor: getMoodColor(dailyDraw.mood, uiTheme) }}
+                        />
+                        <span>Mood: {dailyDraw.mood}</span>
+                      </span>
+                    )}
                   </div>
 
                   <p className="text-xs font-mono text-stone-600 dark:text-stone-400">
@@ -998,6 +1022,79 @@ export const DailyCardWidget: React.FC<DailyCardWidgetProps> = ({
                       </div>
                     ) : null}
                   </div>
+
+                  {/* Daily Mood Logging Alongside Today's Draw */}
+                  {onLogMood && (
+                    <div className="p-4 sm:p-5 rounded-2xl bg-[#f4efe4]/90 dark:bg-stone-950/80 border border-amber-800/15 dark:border-amber-500/25 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-xs font-mono uppercase tracking-widest text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                          <Heart className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span>Log Today&apos;s Mood</span>
+                        </h3>
+
+                        <div className="flex items-center gap-2 text-[11px] font-mono">
+                          {dailyDraw.mood ? (
+                            <>
+                              <span className="inline-flex items-center gap-1.5 text-emerald-800 dark:text-emerald-300 font-medium">
+                                <span
+                                  aria-hidden="true"
+                                  className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                  style={{ backgroundColor: getMoodColor(dailyDraw.mood, uiTheme) }}
+                                />
+                                <span>Logged: {dailyDraw.mood}</span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => onLogMood(dailyDraw.date, undefined)}
+                                aria-label="Clear logged daily mood"
+                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white/80 dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-100 inline-flex items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                              >
+                                <X className="w-3 h-3" />
+                                <span>Clear</span>
+                              </button>
+                            </>
+                          ) : (
+                            <span className="text-stone-600 dark:text-stone-400">
+                              Select a state of mind for your monthly archive
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        role="group"
+                        aria-label="Log emotional mood alongside today's daily tarot card"
+                        className="flex flex-wrap gap-2"
+                      >
+                        {READING_MOODS.map((moodOption) => {
+                          const isSelected = dailyDraw.mood === moodOption;
+                          const moodColor = getMoodColor(moodOption, uiTheme);
+                          return (
+                            <button
+                              key={moodOption}
+                              type="button"
+                              aria-pressed={isSelected}
+                              onClick={() =>
+                                onLogMood(dailyDraw.date, isSelected ? undefined : moodOption)
+                              }
+                              className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-mono inline-flex items-center gap-2 transition-all whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                                isSelected
+                                  ? 'bg-amber-600/15 dark:bg-amber-500/20 border-amber-700 dark:border-amber-400 text-stone-900 dark:text-amber-100 font-semibold shadow-sm'
+                                  : 'bg-white/80 dark:bg-stone-900/90 border-amber-800/15 dark:border-amber-500/20 text-stone-700 dark:text-stone-300 hover:border-amber-700/45 dark:hover:border-amber-400/50 hover:text-stone-900 dark:hover:text-amber-100'
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                                style={{ backgroundColor: moodColor }}
+                              />
+                              <span>{moodOption}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {isStaff && privilegedLore ? (
                     <div className="pt-3 border-t border-amber-800/15 dark:border-amber-500/15 space-y-3">

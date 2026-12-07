@@ -120,6 +120,52 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidOrderRecord(data, userId, orderId) {
+      return data.keys().hasAll([
+          'id', 'userId', 'orderNumber', 'items', 'subtotal', 'shipping', 'total',
+          'currency', 'customerName', 'customerEmail', 'shippingAddress', 'status',
+          'paymentStatus', 'paymentMethod', 'paymentReference', 'gatewayMode', 'paidAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'orderNumber', 'items', 'subtotal', 'shipping', 'total',
+          'currency', 'customerName', 'customerEmail', 'shippingAddress', 'giftNote',
+          'status', 'paymentStatus', 'paymentMethod', 'paymentReference', 'gatewayMode',
+          'paidAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == orderId &&
+        isValidId(data.userId) &&
+        data.userId == userId &&
+        data.userId == request.auth.uid &&
+        data.orderNumber is string && data.orderNumber.size() >= 4 && data.orderNumber.size() <= 40 &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 20 &&
+        data.items[0] is map &&
+        data.subtotal is number && data.subtotal >= 1 && data.subtotal <= 25000 &&
+        data.shipping is number && data.shipping >= 0 && data.shipping <= 500 &&
+        data.total is number && data.total >= 1 && data.total <= 25000 &&
+        data.currency == 'USD' &&
+        data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100 &&
+        data.customerEmail is string && data.customerEmail.size() >= 3 && data.customerEmail.size() <= 160 &&
+        data.shippingAddress is map &&
+        data.shippingAddress.keys().hasAll(['street', 'city', 'postalCode', 'country']) &&
+        data.shippingAddress.keys().hasOnly(['street', 'city', 'state', 'postalCode', 'country']) &&
+        data.shippingAddress.street is string && data.shippingAddress.street.size() >= 2 && data.shippingAddress.street.size() <= 180 &&
+        data.shippingAddress.city is string && data.shippingAddress.city.size() >= 2 && data.shippingAddress.city.size() <= 80 &&
+        (!('state' in data.shippingAddress) || (data.shippingAddress.state is string && data.shippingAddress.state.size() <= 80)) &&
+        data.shippingAddress.postalCode is string && data.shippingAddress.postalCode.size() >= 2 && data.shippingAddress.postalCode.size() <= 24 &&
+        data.shippingAddress.country is string && data.shippingAddress.country.size() >= 2 && data.shippingAddress.country.size() <= 80 &&
+        (!('giftNote' in data) || (data.giftNote is string && data.giftNote.size() <= 500)) &&
+        data.status in ['confirmed', 'processing', 'shipped'] &&
+        data.paymentStatus == 'paid' &&
+        data.paymentMethod is string && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40 &&
+        data.paymentReference is string && data.paymentReference.size() >= 4 && data.paymentReference.size() <= 128 &&
+        data.gatewayMode in ['stripe', 'direct_gateway'] &&
+        data.paidAt is string && data.paidAt.size() >= 1 && data.paidAt.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidStaffGrant(data, grantId) {
       return data.keys().hasAll(['id', 'email', 'displayName', 'role', 'active', 'grantedByUid', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['id', 'email', 'displayName', 'role', 'active', 'grantedByUid', 'createdAt', 'updatedAt']) &&
@@ -357,6 +403,22 @@ service cloud.firestore {
           ]);
         allow delete: if isValidId(userId) && isValidId(entryId) && isOwner(userId) &&
           exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // 1d. Paid Physical Deck Orders Subcollection (Master Gate + Payment Gate + Immutable Receipt)
+      match /orders/{orderId} {
+        allow get: if isValidId(userId) && isValidId(orderId) && isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(orderId) &&
+          isOwner(userId) &&
+          isValidOrderRecord(incoming(), userId, orderId) &&
+          exists(/databases/$(database)/documents/users/$(userId)) &&
+          incoming().paymentStatus == 'paid' &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+        allow update: if false;
+        allow delete: if false;
       }
     }
 

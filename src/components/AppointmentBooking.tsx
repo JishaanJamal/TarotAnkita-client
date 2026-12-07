@@ -107,7 +107,7 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/appointments/payment-config')
+    fetch('/api/payments/config')
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { stripeConfigured?: boolean } | null) => {
         if (!cancelled && data) {
@@ -142,6 +142,22 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({
     return `${digits.slice(0, 2)}/${digits.slice(2)}`;
   };
 
+  const isValidLuhnCard = (digits: string): boolean => {
+    if (!/^\d{13,19}$/.test(digits)) return false;
+    let sum = 0;
+    let shouldDouble = false;
+    for (let i = digits.length - 1; i >= 0; i--) {
+      let digit = Number(digits[i]);
+      if (shouldDouble) {
+        digit *= 2;
+        if (digit > 9) digit -= 9;
+      }
+      sum += digit;
+      shouldDouble = !shouldDouble;
+    }
+    return sum % 10 === 0;
+  };
+
   const validateBeforePaymentPopup = (): boolean => {
     setFormError(null);
 
@@ -171,8 +187,8 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({
         setFormError('Please enter the cardholder name.');
         return false;
       }
-      if (digits.length < 13 || digits.length > 16) {
-        setFormError('Please enter a valid 13-to-16 digit card number.');
+      if (!isValidLuhnCard(digits)) {
+        setFormError('Please enter a valid 13-to-19 digit card number.');
         return false;
       }
       if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry.trim())) {
@@ -212,19 +228,24 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({
     const cvcDigits = cardCvc.replace(/\D/g, '');
 
     try {
-      const res = await fetch('/api/appointments/process-payment', {
+      const res = await fetch('/api/payments/checkout-session', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          kind: 'appointment',
           serviceId: selectedService.id,
           date: selectedDate,
           timeSlot: selectedTime,
           customerName: trimmedName,
           customerEmail: trimmedEmail,
+          customerPhone: customerPhone.trim(),
+          notes: notes.trim() || undefined,
           paymentMethod,
           cardholderName: cardholderName.trim(),
+          cardNumber: cardDigits,
           cardLast4: cardDigits.slice(-4),
           cardExpiry: cardExpiry.trim(),
+          cardCvc: cvcDigits,
           cardCvcValid: cvcDigits.length >= 3 && cvcDigits.length <= 4,
           upiId: upiId.trim(),
           nonRefundableAcknowledged: true,
@@ -234,6 +255,7 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({
       const data = (await res.json().catch(() => ({}))) as {
         status?: string;
         checkoutUrl?: string;
+        sessionId?: string;
         paymentAmount?: number;
         paymentMethod?: string;
         paymentReference?: string;
@@ -249,6 +271,26 @@ export const AppointmentBooking: React.FC<AppointmentBookingProps> = ({
       }
 
       if (data.status === 'redirect' && data.checkoutUrl) {
+        try {
+          sessionStorage.setItem(
+            'ankita_pending_stripe_appointment_v1',
+            JSON.stringify({
+              sessionId: data.sessionId,
+              serviceId: selectedService.id,
+              serviceName: selectedService.name,
+              durationMinutes: selectedService.durationMinutes,
+              price: selectedService.price,
+              date: selectedDate,
+              timeSlot: selectedTime,
+              customerName: trimmedName,
+              customerEmail: trimmedEmail,
+              customerPhone: customerPhone.trim(),
+              notes: notes.trim() || undefined,
+            })
+          );
+        } catch {
+          // Ignore storage quota errors
+        }
         window.location.href = data.checkoutUrl;
         return;
       }

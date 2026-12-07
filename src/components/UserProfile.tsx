@@ -29,6 +29,9 @@ import {
   BookOpen,
   FileDown,
   CalendarDays,
+  Receipt,
+  ShoppingBag,
+  MapPin,
 } from 'lucide-react';
 import {
   auth,
@@ -43,8 +46,10 @@ import {
   sendPasswordResetEmail,
 } from '../firebase';
 import {
+  Appointment,
   DailyCardDraw,
   JournalEntry,
+  OrderRecord,
   READING_MOODS,
   ReadingHistoryEntry,
   ReadingHistoryInsights,
@@ -91,6 +96,8 @@ interface UserProfileProps {
   dailyDraw?: DailyCardDraw | null;
   dailyCard?: TarotCard | null;
   journalEntries: JournalEntry[];
+  orders?: OrderRecord[];
+  appointments?: Appointment[];
   onSaveJournalEntry: (entry: JournalEntry) => void;
   onDeleteJournalEntry: (entryId: string) => void;
   selectedThemeId: string;
@@ -100,13 +107,14 @@ interface UserProfileProps {
   onDeleteReading: (readingId: string) => void;
   onUpdateReadingTags: (readingId: string, tags: string[]) => void;
   onClearHistory: () => void;
+  onUpdateDailyMood?: (date: string, mood?: string) => void;
   onNavigateTab: (tab: string) => void;
   onOpenAuth: () => void;
   onClaimOwnerAccess?: () => Promise<{ claimed: boolean; message: string }>;
   onPasswordLinked?: () => void;
   onLogout: () => void;
   requestedSection?: {
-    section: 'overview' | 'daily-archive' | 'journaling';
+    section: 'overview' | 'daily-archive' | 'journaling' | 'orders';
     nonce: number;
   } | null;
 }
@@ -118,6 +126,8 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   dailyDraw,
   dailyCard,
   journalEntries,
+  orders = [],
+  appointments = [],
   onSaveJournalEntry,
   onDeleteJournalEntry,
   selectedThemeId,
@@ -127,6 +137,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   onDeleteReading,
   onUpdateReadingTags,
   onClearHistory,
+  onUpdateDailyMood,
   onNavigateTab,
   onOpenAuth,
   onClaimOwnerAccess,
@@ -134,7 +145,7 @@ export const UserProfile: React.FC<UserProfileProps> = ({
   onLogout,
   requestedSection,
 }) => {
-  const [profileTab, setProfileTab] = useState<'overview' | 'daily-archive' | 'journaling'>(() =>
+  const [profileTab, setProfileTab] = useState<'overview' | 'daily-archive' | 'journaling' | 'orders'>(() =>
     requestedSection?.section || 'overview'
   );
 
@@ -917,6 +928,23 @@ export const UserProfile: React.FC<UserProfileProps> = ({
             {todaysCards.length > 0 ? ` (${todaysCards.length} today)` : ''}
           </span>
         </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={profileTab === 'orders'}
+          onClick={() => setProfileTab('orders')}
+          className={`px-4 py-2 rounded-xl text-xs font-mono flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+            profileTab === 'orders'
+              ? 'bg-amber-600 dark:bg-amber-500 text-white dark:text-stone-950 font-semibold'
+              : 'text-stone-700 dark:text-stone-300 hover:text-amber-900 dark:hover:text-amber-100 hover:bg-[#f4efe4] dark:hover:bg-stone-800'
+          }`}
+        >
+          <Receipt className="w-3.5 h-3.5" />
+          <span>
+            Orders & Receipts ({orders.length + appointments.length})
+          </span>
+        </button>
       </div>
 
       {profileTab === 'daily-archive' ? (
@@ -924,6 +952,8 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           dailyDraws={archivedDailyDraws}
           affirmationsByDate={archivedAffirmationsByDate}
           readingHistory={readingHistory}
+          uiTheme={uiTheme}
+          onUpdateDailyMood={onUpdateDailyMood}
           onOpenReadingInHistory={handleJumpToReadingFromCalendar}
           onNavigateOverview={() => onNavigateTab('overview')}
         />
@@ -937,6 +967,143 @@ export const UserProfile: React.FC<UserProfileProps> = ({
           onDeleteJournalEntry={onDeleteJournalEntry}
           onNavigateTab={onNavigateTab}
         />
+      ) : profileTab === 'orders' ? (
+        <section className="space-y-8">
+          {/* Deck Orders & Payment Receipts */}
+          <div className="rounded-3xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 p-6 sm:p-8 space-y-5 shadow-sm dark:shadow-none">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs font-mono text-amber-700 dark:text-amber-400 uppercase tracking-widest">
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Physical Deck Orders</span>
+                </div>
+                <h2 className="font-serif text-2xl font-normal text-stone-900 dark:text-amber-100">
+                  Deck Purchases & Digital Receipts
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('overview')}
+                className="px-4 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-mono hover:bg-amber-100/70 dark:hover:bg-stone-800 whitespace-nowrap shrink-0"
+              >
+                Shop Tarot Decks
+              </button>
+            </div>
+
+            {orders.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-[#f4efe4]/60 dark:bg-stone-950/60 border border-amber-800/15 dark:border-amber-500/20 text-center space-y-2">
+                <p className="font-serif text-lg text-stone-900 dark:text-amber-100">No Deck Orders Yet</p>
+                <p className="text-xs text-stone-600 dark:text-stone-400 font-light">
+                  Your confirmed tarot deck orders and verified payment receipts will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {orders.map((ord) => (
+                  <article
+                    key={ord.id}
+                    className="p-5 rounded-2xl bg-[#f4efe4]/80 dark:bg-stone-950/80 border border-amber-800/15 dark:border-amber-500/20 space-y-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                      <span className="text-amber-800 dark:text-amber-300 font-semibold">{ord.orderNumber}</span>
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                        Paid ${ord.total}.00 USD · {ord.status}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      {ord.items.map((item) => (
+                        <div key={item.editionId} className="flex justify-between text-stone-800 dark:text-stone-200">
+                          <span>{item.quantity}x {item.name}</span>
+                          <span className="font-mono tabular-nums">${item.lineTotal}.00</span>
+                        </div>
+                      ))}
+                      <div className="flex justify-between text-stone-600 dark:text-stone-400 font-mono text-[11px]">
+                        <span>Shipping</span>
+                        <span>{ord.shipping === 0 ? 'FREE' : `$${ord.shipping}.00`}</span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-amber-800/10 dark:border-amber-500/15 space-y-1 text-[11px] font-mono text-stone-600 dark:text-stone-400">
+                      <p className="flex items-center gap-1.5">
+                        <Receipt className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0" />
+                        <span>Ref: {ord.paymentReference} · {ord.paymentMethod}</span>
+                      </p>
+                      <p className="flex items-start gap-1.5">
+                        <MapPin className="w-3 h-3 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+                        <span>
+                          {ord.customerName} — {ord.shippingAddress.street}, {ord.shippingAddress.city}
+                          {ord.shippingAddress.state ? `, ${ord.shippingAddress.state}` : ''} {ord.shippingAddress.postalCode}, {ord.shippingAddress.country}
+                        </span>
+                      </p>
+                      <p className="text-stone-500 dark:text-stone-500">
+                        Paid on {formatTimestamp(ord.paidAt)}
+                      </p>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* 1-on-1 Session Payment Receipts */}
+          <div className="rounded-3xl bg-white/95 dark:bg-stone-900/75 border border-amber-800/15 dark:border-amber-500/20 p-6 sm:p-8 space-y-5 shadow-sm dark:shadow-none">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-xs font-mono text-amber-700 dark:text-amber-400 uppercase tracking-widest">
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>1-on-1 Consultation Receipts</span>
+                </div>
+                <h2 className="font-serif text-2xl font-normal text-stone-900 dark:text-amber-100">
+                  Paid Reading Reservations
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigateTab('appointment')}
+                className="px-4 py-2 rounded-full bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/25 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-xs font-mono hover:bg-amber-100/70 dark:hover:bg-stone-800 whitespace-nowrap shrink-0"
+              >
+                Book 1-on-1 Reading
+              </button>
+            </div>
+
+            {appointments.length === 0 ? (
+              <div className="p-8 rounded-2xl bg-[#f4efe4]/60 dark:bg-stone-950/60 border border-amber-800/15 dark:border-amber-500/20 text-center space-y-2">
+                <p className="font-serif text-lg text-stone-900 dark:text-amber-100">No Paid Sessions Recorded</p>
+                <p className="text-xs text-stone-600 dark:text-stone-400 font-light">
+                  Booked 1-on-1 live readings and their payment receipts will appear here.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {appointments.map((apt) => (
+                  <article
+                    key={apt.id}
+                    className="p-5 rounded-2xl bg-[#f4efe4]/80 dark:bg-stone-950/80 border border-amber-800/15 dark:border-amber-500/20 space-y-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2 font-mono text-[11px]">
+                      <span className="text-amber-800 dark:text-amber-300 tabular-nums">
+                        {apt.date} · {apt.timeSlot}
+                      </span>
+                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                        {apt.paymentStatus === 'paid' ? `Paid $${apt.paymentAmount ?? apt.price}.00` : apt.status}
+                      </span>
+                    </div>
+                    <h3 className="font-serif text-base text-stone-900 dark:text-amber-100">{apt.serviceName}</h3>
+                    <p className="text-stone-700 dark:text-stone-300 font-light">
+                      {apt.customerName} ({apt.customerEmail})
+                    </p>
+                    {apt.paymentReference && (
+                      <p className="text-[11px] font-mono text-stone-600 dark:text-stone-400">
+                        Ref: {apt.paymentReference} · {apt.paymentMethod || 'Online Payment'}
+                      </p>
+                    )}
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
       ) : (
         <>
       {/* Account Security & Real-Time Password Management */}

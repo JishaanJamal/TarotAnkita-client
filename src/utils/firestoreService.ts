@@ -16,6 +16,7 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
   Appointment,
   JournalEntry,
+  OrderRecord,
   PrivilegedCardLore,
   ReadingHistoryEntry,
   ReadingPattern,
@@ -587,6 +588,36 @@ export async function updateUserReadingTags(
   }
 }
 
+export async function updateUserReadingMood(
+  uid: string,
+  readingId: string,
+  mood?: string,
+  fallbackEntry?: ReadingHistoryEntry
+): Promise<void> {
+  const safeId = readingId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `users/${uid}/readings/${safeId}`;
+  const safeMood = typeof mood === 'string' && mood.trim() ? mood.trim().slice(0, 60) : '';
+  const docRef = doc(db, `users/${uid}/readings`, safeId);
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, {
+        mood: safeMood,
+        updatedAt: serverTimestamp(),
+      });
+    } else if (fallbackEntry) {
+      await saveUserReading(uid, {
+        ...fallbackEntry,
+        id: safeId,
+        mood: safeMood || undefined,
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
 export async function deleteUserReading(uid: string, readingId: string): Promise<void> {
   const safeId = readingId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
   const path = `users/${uid}/readings/${safeId}`;
@@ -662,6 +693,95 @@ export async function saveUserAppointment(uid: string, appt: Appointment): Promi
     };
     if (appt.notes) payload.notes = appt.notes.slice(0, 1000);
     await setDoc(doc(db, `users/${uid}/appointments`, safeId), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function loadUserOrders(uid: string): Promise<OrderRecord[]> {
+  const path = `users/${uid}/orders`;
+  try {
+    const q = query(collection(db, path), orderBy('paidAt', 'desc'));
+    const snap = await getDocs(q);
+    return snap.docs.map((docSnap) => {
+      const d = docSnap.data();
+      const addr = (d.shippingAddress || {}) as Record<string, unknown>;
+      return {
+        id: String(d.id || docSnap.id),
+        orderNumber: String(d.orderNumber || docSnap.id),
+        items: Array.isArray(d.items) ? d.items : [],
+        subtotal: Number(d.subtotal || 0),
+        shipping: Number(d.shipping || 0),
+        total: Number(d.total || 0),
+        currency: 'USD',
+        customerName: String(d.customerName || ''),
+        customerEmail: String(d.customerEmail || ''),
+        shippingAddress: {
+          street: String(addr.street || ''),
+          city: String(addr.city || ''),
+          state: String(addr.state || ''),
+          postalCode: String(addr.postalCode || ''),
+          country: String(addr.country || ''),
+        },
+        giftNote: d.giftNote ? String(d.giftNote) : undefined,
+        status: (d.status as OrderRecord['status']) || 'confirmed',
+        paymentStatus: 'paid',
+        paymentMethod: String(d.paymentMethod || 'Card'),
+        paymentReference: String(d.paymentReference || docSnap.id),
+        gatewayMode: d.gatewayMode === 'stripe' ? 'stripe' : 'direct_gateway',
+        paidAt: String(d.paidAt || ''),
+        createdAt: String(d.paidAt || ''),
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveUserOrder(uid: string, order: OrderRecord): Promise<void> {
+  const safeId = order.id.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128);
+  const path = `users/${uid}/orders/${safeId}`;
+  try {
+    const cleanItems = order.items.slice(0, 20).map((item) => ({
+      editionId: String(item.editionId || '').slice(0, 64),
+      name: String(item.name || '').slice(0, 120),
+      unitPrice: Number(item.unitPrice || 0),
+      quantity: Number(item.quantity || 1),
+      lineTotal: Number(item.lineTotal || 0),
+    }));
+
+    const payload: Record<string, unknown> = {
+      id: safeId,
+      userId: uid,
+      orderNumber: order.orderNumber.slice(0, 40),
+      items: cleanItems,
+      subtotal: Number(order.subtotal || 0),
+      shipping: Number(order.shipping || 0),
+      total: Number(order.total || 0),
+      currency: 'USD',
+      customerName: order.customerName.trim().slice(0, 100) || 'Seeker',
+      customerEmail: (order.customerEmail || 'seeker@ankitaswamitarot.com').trim().slice(0, 160),
+      shippingAddress: {
+        street: (order.shippingAddress?.street || '').trim().slice(0, 180),
+        city: (order.shippingAddress?.city || '').trim().slice(0, 80),
+        state: (order.shippingAddress?.state || '').trim().slice(0, 80),
+        postalCode: (order.shippingAddress?.postalCode || '').trim().slice(0, 24),
+        country: (order.shippingAddress?.country || '').trim().slice(0, 80),
+      },
+      status: order.status || 'confirmed',
+      paymentStatus: 'paid',
+      paymentMethod: (order.paymentMethod || 'Card').slice(0, 40),
+      paymentReference: (order.paymentReference || safeId).slice(0, 128),
+      gatewayMode: order.gatewayMode === 'stripe' ? 'stripe' : 'direct_gateway',
+      paidAt: (order.paidAt || new Date().toISOString()).slice(0, 40),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (order.giftNote?.trim()) {
+      payload.giftNote = order.giftNote.trim().slice(0, 500);
+    }
+
+    await setDoc(doc(db, `users/${uid}/orders`, safeId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
   }

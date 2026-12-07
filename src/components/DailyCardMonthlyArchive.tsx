@@ -9,20 +9,25 @@ import {
   Sun,
   ArrowUpRight,
   Compass,
+  Heart,
+  X,
 } from 'lucide-react';
 import { TAROT_CARDS } from '../data/tarotCards';
-import { DailyCardDraw, ReadingHistoryEntry, TarotCard } from '../types';
+import { DailyCardDraw, READING_MOODS, ReadingHistoryEntry, TarotCard, UiThemeMode } from '../types';
 import {
   ArchivedDailyAffirmation,
   formatReadableDate,
   getLocalDateKey,
 } from '../utils/tarotStorage';
+import { getMoodColor, getShortMoodLabel } from '../utils/moodColors';
 import { TarotCardArtwork } from './TarotCardArtwork';
 
 interface DailyCardMonthlyArchiveProps {
   dailyDraws: DailyCardDraw[];
   affirmationsByDate?: Record<string, ArchivedDailyAffirmation>;
   readingHistory: ReadingHistoryEntry[];
+  uiTheme?: UiThemeMode;
+  onUpdateDailyMood?: (date: string, mood?: string) => void;
   onOpenReadingInHistory?: (readingId: string, dateKey: string) => void;
   onNavigateOverview?: () => void;
 }
@@ -107,6 +112,8 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
   dailyDraws,
   affirmationsByDate = {},
   readingHistory,
+  uiTheme = 'stone' as UiThemeMode,
+  onUpdateDailyMood,
   onOpenReadingInHistory,
   onNavigateOverview,
 }) => {
@@ -141,6 +148,7 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
   const latestDrawDateKey = enrichedDraws[0]?.draw.date || null;
 
   const [arcanaFilter, setArcanaFilter] = useState<ArcanaFilter>('all');
+  const [moodFilter, setMoodFilter] = useState<string | null>(null);
   const [selectedDateKey, setSelectedDateKey] = useState<string>(
     () => latestDrawDateKey || todayKey
   );
@@ -183,6 +191,42 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
       .filter((item): item is { draw: DailyCardDraw; card: TarotCard } => Boolean(item))
       .filter((item) => arcanaFilter === 'all' || item.card.arcana === arcanaFilter);
   }, [monthCells, drawsByDate, arcanaFilter]);
+
+  const monthMoodBreakdown = useMemo(() => {
+    const counts = new Map<string, number>();
+    let taggedTotal = 0;
+
+    for (const item of monthDraws) {
+      const mood = item.draw.mood?.trim();
+      if (!mood) continue;
+      taggedTotal += 1;
+      counts.set(mood, (counts.get(mood) || 0) + 1);
+    }
+
+    const items = Array.from(counts.entries())
+      .map(([mood, count]) => ({
+        mood,
+        count,
+        percentage: taggedTotal > 0 ? Math.round((count / taggedTotal) * 100) : 0,
+        color: getMoodColor(mood, uiTheme),
+      }))
+      .sort((a, b) => b.count - a.count || a.mood.localeCompare(b.mood));
+
+    return {
+      items,
+      taggedTotal,
+      untaggedTotal: Math.max(0, monthDraws.length - taggedTotal),
+    };
+  }, [monthDraws, uiTheme]);
+
+  useEffect(() => {
+    if (
+      moodFilter &&
+      !monthMoodBreakdown.items.some((item) => item.mood === moodFilter)
+    ) {
+      setMoodFilter(null);
+    }
+  }, [moodFilter, monthMoodBreakdown.items]);
 
   const streakDays = useMemo(
     () =>
@@ -370,6 +414,114 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
         </div>
       </div>
 
+      {/* Monthly Mood Summary & Filter Bar */}
+      <div className="rounded-2xl bg-[#f4efe4]/75 dark:bg-stone-950/70 border border-amber-800/15 dark:border-amber-500/20 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-mono uppercase tracking-wider text-amber-800 dark:text-amber-300">
+            <Heart className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span>Monthly Mood Landscape</span>
+            <span aria-hidden="true" className="text-stone-400 dark:text-stone-600">
+              ·
+            </span>
+            <span className="normal-case tracking-normal text-stone-600 dark:text-stone-400 tabular-nums">
+              {monthMoodBreakdown.taggedTotal} of {monthDraws.length}{' '}
+              {monthDraws.length === 1 ? 'draw' : 'draws'} mood-tagged in {monthLabel}
+            </span>
+          </div>
+
+          {moodFilter && (
+            <button
+              type="button"
+              onClick={() => setMoodFilter(null)}
+              className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/25 text-[11px] font-mono text-amber-900 dark:text-amber-200 hover:border-amber-700 dark:hover:border-amber-400 inline-flex items-center gap-1 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+            >
+              <X className="w-3 h-3" />
+              <span>Clear Mood Filter</span>
+            </button>
+          )}
+        </div>
+
+        {monthMoodBreakdown.taggedTotal > 0 ? (
+          <div className="space-y-3">
+            {/* Proportional Monthly Mood Bar */}
+            <div
+              role="img"
+              aria-label={`Monthly mood proportions for ${monthLabel}: ${monthMoodBreakdown.items
+                .map((m) => `${m.mood} ${m.count} (${m.percentage}%)`)
+                .join(', ')}`}
+              className="h-3 w-full rounded-full overflow-hidden flex gap-0.5 bg-white/80 dark:bg-stone-900 p-0.5 border border-amber-800/15 dark:border-amber-500/20"
+            >
+              {monthMoodBreakdown.items.map((item) => {
+                const isDimmed = moodFilter !== null && moodFilter !== item.mood;
+                const widthPct = (item.count / monthMoodBreakdown.taggedTotal) * 100;
+                return (
+                  <button
+                    key={item.mood}
+                    type="button"
+                    onClick={() =>
+                      setMoodFilter((prev) => (prev === item.mood ? null : item.mood))
+                    }
+                    title={`${item.mood}: ${item.count} ${
+                      item.count === 1 ? 'day' : 'days'
+                    } (${item.percentage}%)`}
+                    aria-label={`Filter ${monthLabel} calendar by ${item.mood} (${item.count} ${
+                      item.count === 1 ? 'day' : 'days'
+                    })`}
+                    style={{
+                      width: `${widthPct}%`,
+                      backgroundColor: item.color,
+                    }}
+                    className={`h-full first:rounded-l-full last:rounded-r-full transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                      isDimmed ? 'opacity-30' : 'opacity-100 hover:brightness-110'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            {/* Interactive Mood Breakdown Buttons */}
+            <div
+              role="group"
+              aria-label={`Filter ${monthLabel} daily cards by logged mood`}
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              {monthMoodBreakdown.items.map((item) => {
+                const isSelectedMood = moodFilter === item.mood;
+                return (
+                  <button
+                    key={item.mood}
+                    type="button"
+                    aria-pressed={isSelectedMood}
+                    onClick={() =>
+                      setMoodFilter((prev) => (prev === item.mood ? null : item.mood))
+                    }
+                    className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-mono inline-flex items-center gap-1.5 transition-all tabular-nums whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                      isSelectedMood
+                        ? 'bg-amber-600/15 dark:bg-amber-500/20 border-amber-700 dark:border-amber-400 text-stone-900 dark:text-amber-100 font-semibold'
+                        : 'bg-white/85 dark:bg-stone-900/90 border-amber-800/15 dark:border-amber-500/20 text-stone-800 dark:text-stone-200 hover:border-amber-700/45 dark:hover:border-amber-400/50'
+                    }`}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-2.5 h-2.5 rounded-sm shrink-0"
+                      style={{ backgroundColor: item.color }}
+                    />
+                    <span>{item.mood}</span>
+                    <span className="text-stone-500 dark:text-stone-400">
+                      {item.count} ({item.percentage}%)
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs text-stone-600 dark:text-stone-400 font-light">
+            No moods logged for {monthLabel} yet. Log your state of mind alongside today&apos;s Daily Card or tag any archived day in the spotlight panel.
+          </p>
+        )}
+      </div>
+
       {/* Main Split: Calendar Matrix (Left) + Day Spotlight (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Monthly Calendar Grid */}
@@ -392,10 +544,15 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
           >
             {monthCells.map((cell) => {
               const record = drawsByDate.get(cell.dateKey);
-              const passesFilter =
+              const passesArcana =
                 record && (arcanaFilter === 'all' || record.card.arcana === arcanaFilter);
+              const matchesMoodFilter =
+                !moodFilter || (record?.draw.mood && record.draw.mood === moodFilter);
+              const isDimmedByMood = Boolean(passesArcana && moodFilter && !matchesMoodFilter);
+              const isHighlightedMood = Boolean(passesArcana && moodFilter && matchesMoodFilter);
               const isSelected = selectedDateKey === cell.dateKey;
               const isToday = cell.dateKey === todayKey;
+              const moodColor = record?.draw.mood ? getMoodColor(record.draw.mood, uiTheme) : null;
 
               return (
                 <button
@@ -405,25 +562,31 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
                   aria-pressed={isSelected}
                   aria-label={`${formatReadableDate(cell.dateKey)}${
                     record
-                      ? `, ${record.card.name} (${record.draw.isReversed ? 'Reversed' : 'Upright'})`
+                      ? `, ${record.card.name} (${record.draw.isReversed ? 'Reversed' : 'Upright'})${
+                          record.draw.mood ? `, mood: ${record.draw.mood}` : ''
+                        }`
                       : ', no daily card recorded'
                   }`}
-                  className={`relative min-h-[76px] sm:min-h-[96px] p-1.5 rounded-xl border text-left transition-all flex flex-col justify-between overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  className={`relative min-h-[84px] sm:min-h-[108px] p-1.5 rounded-xl border text-left transition-all flex flex-col justify-between overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
                     isSelected
                       ? 'bg-amber-500/20 dark:bg-amber-500/20 border-amber-700 dark:border-amber-400 shadow-sm'
-                      : passesFilter
+                      : isHighlightedMood
+                      ? 'bg-amber-500/10 dark:bg-amber-500/15 border-amber-700/70 dark:border-amber-400/75 shadow-sm'
+                      : passesArcana
                       ? cell.inCurrentMonth
                         ? 'bg-[#f4efe4]/85 dark:bg-stone-950/85 border-amber-700/35 dark:border-amber-500/40 hover:border-amber-600 dark:hover:border-amber-400'
                         : 'bg-[#f4efe4]/40 dark:bg-stone-950/45 border-amber-800/20 dark:border-amber-500/25 opacity-75 hover:opacity-100'
                       : cell.inCurrentMonth
                       ? 'bg-[#f4efe4]/35 dark:bg-stone-950/40 border-amber-800/10 dark:border-amber-500/10 text-stone-500 dark:text-stone-400 hover:border-amber-700/30 dark:hover:border-amber-500/30'
                       : 'bg-transparent border-transparent text-stone-400 dark:text-stone-600 hover:border-amber-800/15'
-                  } ${isToday && !isSelected ? 'ring-1 ring-amber-600/75 dark:ring-amber-400/75' : ''}`}
+                  } ${isToday && !isSelected ? 'ring-1 ring-amber-600/75 dark:ring-amber-400/75' : ''} ${
+                    isDimmedByMood ? 'opacity-40 hover:opacity-85' : ''
+                  }`}
                 >
                   <div className="flex items-center justify-between gap-1 w-full">
                     <span
                       className={`text-[11px] font-mono tabular-nums leading-none ${
-                        isSelected || passesFilter
+                        isSelected || passesArcana
                           ? 'font-semibold text-stone-900 dark:text-amber-100'
                           : ''
                       }`}
@@ -431,7 +594,7 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
                       {cell.dayNumber}
                     </span>
 
-                    {passesFilter && record ? (
+                    {passesArcana && record ? (
                       <span
                         title={record.draw.isReversed ? 'Reversed' : 'Upright'}
                         className="text-[9px] font-mono text-amber-800 dark:text-amber-300 leading-none"
@@ -445,7 +608,7 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
                     ) : null}
                   </div>
 
-                  {passesFilter && record ? (
+                  {passesArcana && record ? (
                     <div className="flex flex-col items-center gap-1 pt-1 w-full">
                       <div
                         className={`w-7 sm:w-8 aspect-[3/5] rounded overflow-hidden border border-amber-700/40 dark:border-amber-400/40 shrink-0 ${
@@ -457,6 +620,21 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
                       <span className="hidden sm:block text-[9px] font-serif text-stone-800 dark:text-amber-100 truncate w-full text-center leading-tight">
                         {record.card.name}
                       </span>
+                      {record.draw.mood && moodColor && (
+                        <div
+                          title={`Mood: ${record.draw.mood}`}
+                          className="w-full flex items-center justify-center gap-1 pt-0.5 border-t border-amber-800/10 dark:border-amber-500/15"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="w-2 h-2 rounded-sm shrink-0"
+                            style={{ backgroundColor: moodColor }}
+                          />
+                          <span className="hidden sm:inline text-[9px] font-mono text-stone-700 dark:text-stone-300 truncate leading-none">
+                            {getShortMoodLabel(record.draw.mood)}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   ) : (
                     <span className="sr-only">No daily card</span>
@@ -475,6 +653,7 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
               <span className="inline-block w-3 h-3 rounded bg-amber-500/25 border border-amber-700 dark:border-amber-400" />
               <span>Selected date</span>
             </span>
+            <span>Color + Label · Logged Mood</span>
             <span>U · Upright / R · Reversed</span>
           </div>
         </div>
@@ -554,8 +733,91 @@ export const DailyCardMonthlyArchive: React.FC<DailyCardMonthlyArchiveProps> = (
                   <p className="text-xs font-mono text-amber-800/90 dark:text-amber-300/80">
                     {selectedEntry.card.keywords.join(' · ')}
                   </p>
+
+                  {selectedEntry.draw.mood && (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#f4efe4] dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/30 text-xs font-mono text-stone-900 dark:text-amber-100">
+                      <span
+                        aria-hidden="true"
+                        className="w-2.5 h-2.5 rounded-sm shrink-0"
+                        style={{
+                          backgroundColor: getMoodColor(selectedEntry.draw.mood, uiTheme),
+                        }}
+                      />
+                      <span>Mood: {selectedEntry.draw.mood}</span>
+                    </div>
+                  )}
                 </div>
               </div>
+
+              {(selectedEntry.draw.mood || onUpdateDailyMood) && (
+                <div className="p-4 rounded-2xl bg-[#f4efe4]/80 dark:bg-stone-950/75 border border-amber-800/15 dark:border-amber-500/20 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                      <Heart className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>Logged Emotional Mood</span>
+                    </span>
+                    {selectedEntry.draw.mood && onUpdateDailyMood && (
+                      <button
+                        type="button"
+                        onClick={() => onUpdateDailyMood(selectedEntry.draw.date, undefined)}
+                        className="text-[11px] font-mono text-stone-600 dark:text-stone-400 hover:text-amber-900 dark:hover:text-amber-100 inline-flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded px-1.5 py-0.5"
+                      >
+                        <X className="w-3 h-3" />
+                        <span>Clear</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {onUpdateDailyMood ? (
+                    <div
+                      role="group"
+                      aria-label={`Set or update mood for ${formatReadableDate(selectedEntry.draw.date)}`}
+                      className="flex flex-wrap gap-1.5"
+                    >
+                      {READING_MOODS.map((moodOption) => {
+                        const isSelectedMood = selectedEntry.draw.mood === moodOption;
+                        const moodSwatch = getMoodColor(moodOption, uiTheme);
+                        return (
+                          <button
+                            key={moodOption}
+                            type="button"
+                            aria-pressed={isSelectedMood}
+                            onClick={() =>
+                              onUpdateDailyMood(
+                                selectedEntry.draw.date,
+                                isSelectedMood ? undefined : moodOption
+                              )
+                            }
+                            className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-mono inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                              isSelectedMood
+                                ? 'bg-amber-600/15 dark:bg-amber-500/20 border-amber-700 dark:border-amber-400 text-stone-900 dark:text-amber-100 font-semibold'
+                                : 'bg-white/80 dark:bg-stone-900/90 border-amber-800/15 dark:border-amber-500/20 text-stone-700 dark:text-stone-300 hover:border-amber-700/45 dark:hover:border-amber-400/50'
+                            }`}
+                          >
+                            <span
+                              aria-hidden="true"
+                              className="w-2 h-2 rounded-sm shrink-0"
+                              style={{ backgroundColor: moodSwatch }}
+                            />
+                            <span>{moodOption}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : selectedEntry.draw.mood ? (
+                    <p className="text-xs font-mono text-stone-800 dark:text-stone-200 inline-flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className="w-2.5 h-2.5 rounded-sm shrink-0"
+                        style={{
+                          backgroundColor: getMoodColor(selectedEntry.draw.mood, uiTheme),
+                        }}
+                      />
+                      <span>{selectedEntry.draw.mood}</span>
+                    </p>
+                  ) : null}
+                </div>
+              )}
 
               <div className="p-4 rounded-2xl bg-[#f4efe4]/80 dark:bg-stone-950/75 border border-amber-800/15 dark:border-amber-500/20 space-y-1.5">
                 <span className="text-[11px] font-mono uppercase tracking-wider text-amber-800 dark:text-amber-300 flex items-center gap-1.5">

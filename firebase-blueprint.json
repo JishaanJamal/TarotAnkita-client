@@ -722,6 +722,133 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "OrderRecord": {
+      "title": "OrderRecord",
+      "description": "Paid physical tarot deck order and digital receipt owned by the customer.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "orderNumber": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 40
+        },
+        "items": {
+          "type": "array",
+          "description": "1 to 20 purchased deck edition line items."
+        },
+        "subtotal": {
+          "type": "number"
+        },
+        "shipping": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": [
+            "USD"
+          ]
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "customerEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "shippingAddress": {
+          "type": "object",
+          "description": "Physical delivery address object (street, city, state, postalCode, country)."
+        },
+        "giftNote": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "confirmed",
+            "processing",
+            "shipped"
+          ]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": [
+            "paid"
+          ]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "paymentReference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128
+        },
+        "gatewayMode": {
+          "type": "string",
+          "enum": [
+            "stripe",
+            "direct_gateway"
+          ]
+        },
+        "paidAt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "orderNumber",
+        "items",
+        "subtotal",
+        "shipping",
+        "total",
+        "currency",
+        "customerName",
+        "customerEmail",
+        "shippingAddress",
+        "status",
+        "paymentStatus",
+        "paymentMethod",
+        "paymentReference",
+        "gatewayMode",
+        "paidAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -748,6 +875,12 @@
         "$ref": "#/entities/JournalEntry"
       },
       "description": "Private daily reflective journal entries tied to cards drawn by the user."
+    },
+    "/users/{userId}/orders/{orderId}": {
+      "schema": {
+        "$ref": "#/entities/OrderRecord"
+      },
+      "description": "Private paid physical tarot deck orders and payment receipts owned by the customer."
     },
     "/staff_grants/{grantId}": {
       "schema": {

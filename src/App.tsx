@@ -44,6 +44,7 @@ import {
   UiThemeMode,
   AuthProviderKind,
   JournalEntry,
+  OrderRecord,
 } from './types';
 import {
   getOrCreateDailyCard,
@@ -60,6 +61,11 @@ import {
   loadUiTheme,
   saveUiTheme,
   applyDocumentUiTheme,
+  getLocalDateKey,
+  loadDailyCardArchive,
+  updateDailyCardMood,
+  loadOrders,
+  saveOrders,
 } from './utils/tarotStorage';
 import {
   claimOwnerAccessWithGrant,
@@ -79,14 +85,18 @@ import {
   saveUserJournalEntry,
   saveUserReading,
   syncUserProfile,
+  updateUserReadingMood,
   updateUserReadingSynthesis,
   updateUserReadingTags,
   updateUserThemePreference,
   updateUserUiThemePreference,
+  loadUserOrders,
+  saveUserOrder,
 } from './utils/firestoreService';
 import { normalizeReadingTags } from './utils/readingTags';
 import { decodeReadingSnapshot } from './utils/readingPermalink';
 import { CARD_BACK_THEMES } from './data/cardBackThemes';
+import { TAROT_CARDS } from './data/tarotCards';
 import deckBoxImg from './assets/images/tarot_deck_box_1784722363335.jpg';
 
 export default function App() {
@@ -115,6 +125,12 @@ export default function App() {
   const [readingHistory, setReadingHistory] = useState<ReadingHistoryEntry[]>([]);
   const [journalEntries, setJournalEntries] = useState<JournalEntry[]>([]);
   const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [paymentReturnNotice, setPaymentReturnNotice] = useState<{
+    type: 'success' | 'cancelled' | 'error';
+    title: string;
+    message: string;
+  } | null>(null);
   const [selectedThemeId, setSelectedThemeId] = useState<string>(() => loadCardBackTheme('guest'));
   const [uiTheme, setUiTheme] = useState<UiThemeMode>(() => loadUiTheme('guest'));
 
@@ -124,7 +140,7 @@ export default function App() {
   const [sharedReadingError, setSharedReadingError] = useState<string | null>(null);
   const [permalinkDismissed, setPermalinkDismissed] = useState<boolean>(false);
   const [profileSectionRequest, setProfileSectionRequest] = useState<{
-    section: 'overview' | 'daily-archive' | 'journaling';
+    section: 'overview' | 'daily-archive' | 'journaling' | 'orders';
     nonce: number;
   } | null>(null);
 
@@ -139,6 +155,15 @@ export default function App() {
   const handleOpenDailyArchive = useCallback(() => {
     setProfileSectionRequest((prev) => ({
       section: 'daily-archive',
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    setActiveTabState('profile');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleOpenOrdersHistory = useCallback(() => {
+    setProfileSectionRequest((prev) => ({
+      section: 'orders',
       nonce: (prev?.nonce ?? 0) + 1,
     }));
     setActiveTabState('profile');
@@ -294,21 +319,26 @@ export default function App() {
 
       if (uid) {
         try {
-          const [cloudReadings, cloudAppts, cloudJournals] = await Promise.all([
+          const [cloudReadings, cloudAppts, cloudJournals, cloudOrders] = await Promise.all([
             loadUserReadings(uid),
             loadUserAppointments(uid),
             loadUserJournalEntries(uid),
+            loadUserOrders(uid),
           ]);
+          if (!cancelled) {
+            setOrders(cloudOrders);
+          }
 
           const dailyEntryId = `daily_${draw.date}`;
-          const hasDaily = cloudReadings.some((r) => r.id === dailyEntryId);
+          const existingCloudDaily = cloudReadings.find((r) => r.id === dailyEntryId);
 
-          if (!hasDaily) {
+          if (!existingCloudDaily) {
             const dailyEntry: ReadingHistoryEntry = {
               id: dailyEntryId,
               timestamp: draw.drawnAt,
               spreadType: 'daily',
               spreadName: 'Daily Card Guidance',
+              ...(draw.mood ? { mood: draw.mood } : {}),
               drawnCards: [
                 {
                   cardId: card.id,
@@ -325,8 +355,16 @@ export default function App() {
             };
             await saveUserReading(uid, dailyEntry);
             if (!cancelled) setReadingHistory([dailyEntry, ...cloudReadings]);
-          } else if (!cancelled) {
-            setReadingHistory(cloudReadings);
+          } else {
+            if (existingCloudDaily.mood !== draw.mood) {
+              const synced = updateDailyCardMood(localKey, draw.date, existingCloudDaily.mood, draw);
+              if (!cancelled && synced) {
+                setDailyDraw(synced);
+              }
+            }
+            if (!cancelled) {
+              setReadingHistory(cloudReadings);
+            }
           }
 
           if (!cancelled) {
@@ -339,14 +377,15 @@ export default function App() {
       } else {
         const existingHistory = loadReadingHistory(localKey);
         const dailyEntryId = `daily_${draw.date}`;
-        const hasDaily = existingHistory.some((r) => r.id === dailyEntryId);
+        const existingLocalDaily = existingHistory.find((r) => r.id === dailyEntryId);
 
-        if (!hasDaily) {
+        if (!existingLocalDaily) {
           const dailyEntry: ReadingHistoryEntry = {
             id: dailyEntryId,
             timestamp: draw.drawnAt,
             spreadType: 'daily',
             spreadName: 'Daily Card Guidance',
+            ...(draw.mood ? { mood: draw.mood } : {}),
             drawnCards: [
               {
                 cardId: card.id,
@@ -364,13 +403,22 @@ export default function App() {
           const updated = [dailyEntry, ...existingHistory];
           saveReadingHistory(localKey, updated);
           if (!cancelled) setReadingHistory(updated);
-        } else if (!cancelled) {
-          setReadingHistory(existingHistory);
+        } else {
+          if (draw.mood && existingLocalDaily.mood !== draw.mood) {
+            const syncedHistory = existingHistory.map((r) =>
+              r.id === dailyEntryId ? { ...r, mood: draw.mood } : r
+            );
+            saveReadingHistory(localKey, syncedHistory);
+            if (!cancelled) setReadingHistory(syncedHistory);
+          } else if (!cancelled) {
+            setReadingHistory(existingHistory);
+          }
         }
 
         if (!cancelled) {
           setAppointments(loadAppointments(localKey));
           setJournalEntries(loadJournalEntries(localKey));
+          setOrders(loadOrders(localKey));
         }
       }
     };
@@ -610,6 +658,96 @@ export default function App() {
     [firebaseUser, localBucketKey]
   );
 
+  const handleLogDailyMood = useCallback(
+    (date: string, mood?: string) => {
+      const cleanedMood =
+        typeof mood === 'string' && mood.trim() ? mood.trim().slice(0, 60) : undefined;
+      const targetId = `daily_${date}`;
+
+      const archivedMatch = loadDailyCardArchive(localBucketKey).find((d) => d.date === date);
+      const activeFallbackDraw =
+        dailyDraw && dailyDraw.date === date ? dailyDraw : archivedMatch || null;
+
+      updateDailyCardMood(localBucketKey, date, cleanedMood, activeFallbackDraw);
+
+      setDailyDraw((prev) =>
+        prev && prev.date === date ? { ...prev, mood: cleanedMood } : prev
+      );
+
+      let matchedReadingId = targetId;
+      let fallbackReadingEntry: ReadingHistoryEntry | undefined;
+
+      setReadingHistory((prev) => {
+        const matchIndex = prev.findIndex(
+          (entry) =>
+            entry.id === targetId ||
+            (entry.spreadType === 'daily' &&
+              getLocalDateKey(new Date(entry.timestamp)) === date)
+        );
+
+        let updated: ReadingHistoryEntry[];
+        if (matchIndex >= 0) {
+          matchedReadingId = prev[matchIndex].id;
+          fallbackReadingEntry = {
+            ...prev[matchIndex],
+            mood: cleanedMood,
+          };
+          updated = prev.map((entry, idx) =>
+            idx === matchIndex ? { ...entry, mood: cleanedMood } : entry
+          );
+        } else if (activeFallbackDraw) {
+          const cardObj =
+            dailyCard && dailyCard.id === activeFallbackDraw.cardId
+              ? dailyCard
+              : TAROT_CARDS.find((c) => c.id === activeFallbackDraw.cardId) || null;
+          if (cardObj) {
+            const newEntry: ReadingHistoryEntry = {
+              id: targetId,
+              timestamp: activeFallbackDraw.drawnAt,
+              spreadType: 'daily',
+              spreadName: 'Daily Card Guidance',
+              ...(cleanedMood ? { mood: cleanedMood } : {}),
+              drawnCards: [
+                {
+                  cardId: cardObj.id,
+                  cardName: cardObj.name,
+                  isReversed: activeFallbackDraw.isReversed,
+                  positionTitle: 'Card of the Day',
+                  image: cardObj.image,
+                  arcana: cardObj.arcana,
+                  suit: cardObj.suit,
+                  element: cardObj.element,
+                },
+              ],
+              dailyInterpretation: activeFallbackDraw.interpretation,
+            };
+            fallbackReadingEntry = newEntry;
+            updated = [newEntry, ...prev];
+          } else {
+            updated = prev;
+          }
+        } else {
+          updated = prev;
+        }
+
+        if (!firebaseUser?.uid) {
+          saveReadingHistory(localBucketKey, updated);
+        }
+        return updated;
+      });
+
+      if (firebaseUser?.uid) {
+        void updateUserReadingMood(
+          firebaseUser.uid,
+          matchedReadingId,
+          cleanedMood,
+          fallbackReadingEntry
+        );
+      }
+    },
+    [firebaseUser, localBucketKey, dailyDraw, dailyCard]
+  );
+
   const handleDeleteReading = useCallback(
     (readingId: string) => {
       setReadingHistory((prev) => {
@@ -641,6 +779,9 @@ export default function App() {
   const handleBookAppointment = useCallback(
     (appointment: Appointment) => {
       setAppointments((prev) => {
+        if (prev.some((a) => a.paymentReference && a.paymentReference === appointment.paymentReference)) {
+          return prev;
+        }
         const updated = [appointment, ...prev];
         if (!firebaseUser?.uid) {
           saveAppointments(localBucketKey, updated);
@@ -653,6 +794,178 @@ export default function App() {
     },
     [firebaseUser, localBucketKey]
   );
+
+  const handleOrderCompleted = useCallback(
+    (order: OrderRecord) => {
+      setOrders((prev) => {
+        if (prev.some((o) => o.paymentReference === order.paymentReference || o.id === order.id)) {
+          return prev;
+        }
+        const updated = [order, ...prev];
+        if (!firebaseUser?.uid) {
+          saveOrders(localBucketKey, updated);
+        }
+        return updated;
+      });
+      if (firebaseUser?.uid) {
+        void saveUserOrder(firebaseUser.uid, order);
+      }
+    },
+    [firebaseUser, localBucketKey]
+  );
+
+  // Verify Stripe Checkout return redirect (?payment=success&session_id=... or ?payment=cancelled)
+  useEffect(() => {
+    if (!authReady || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const paymentParam = params.get('payment');
+    const sessionIdParam = params.get('session_id');
+    const kindParam = params.get('kind');
+
+    if (!paymentParam) return;
+
+    const cleanUrl = () => {
+      window.history.replaceState({}, '', window.location.pathname);
+    };
+
+    if (paymentParam === 'cancelled') {
+      setPaymentReturnNotice({
+        type: 'cancelled',
+        title: 'Checkout Cancelled',
+        message: 'You returned before completing payment. No charge was made.',
+      });
+      cleanUrl();
+      return;
+    }
+
+    if (paymentParam === 'success' && sessionIdParam) {
+      let cancelled = false;
+      fetch('/api/payments/verify-session', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: sessionIdParam }),
+      })
+        .then(async (res) => {
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(data.error || 'Unable to verify Stripe payment.');
+          }
+          return data;
+        })
+        .then((data) => {
+          if (cancelled) return;
+          const resolvedKind = data.kind || kindParam || 'deck_order';
+
+          if (resolvedKind === 'appointment') {
+            let pendingDraft: Record<string, any> = {};
+            try {
+              const rawDraft = sessionStorage.getItem('ankita_pending_stripe_appointment_v1');
+              if (rawDraft) pendingDraft = JSON.parse(rawDraft);
+              sessionStorage.removeItem('ankita_pending_stripe_appointment_v1');
+            } catch {
+              // Ignore storage read errors
+            }
+
+            const apptData = data.appointment || pendingDraft;
+            const newAppt: Appointment = {
+              id: `apt_${sessionIdParam.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(-16)}`,
+              serviceId: String(apptData.serviceId || 'srv_60min'),
+              serviceName: String(apptData.serviceName || '1-on-1 Tarot Consultation'),
+              durationMinutes: Number(apptData.durationMinutes || 60),
+              price: Number(data.total || apptData.price || 0),
+              date: String(apptData.date || getLocalDateKey()),
+              timeSlot: String(apptData.timeSlot || '02:00 PM EST'),
+              customerName: String(data.customerName || apptData.customerName || user?.name || 'Seeker'),
+              customerEmail: String(data.customerEmail || apptData.customerEmail || user?.email || ''),
+              customerPhone: String(apptData.customerPhone || ''),
+              notes: apptData.notes ? String(apptData.notes) : undefined,
+              status: 'confirmed',
+              paymentStatus: 'paid',
+              paymentAmount: Number(data.total || apptData.price || 0),
+              paymentMethod: String(data.paymentMethod || 'Stripe Checkout'),
+              paymentReference: String(data.paymentReference || sessionIdParam),
+              nonRefundableAcknowledged: true,
+              paidAt: String(data.paidAt || new Date().toISOString()),
+              createdAt: new Date().toISOString(),
+            };
+
+            handleBookAppointment(newAppt);
+            setPaymentReturnNotice({
+              type: 'success',
+              title: 'Session Payment Verified',
+              message: `${newAppt.serviceName} (${newAppt.date} · ${newAppt.timeSlot}) is confirmed. Ref: ${newAppt.paymentReference}.`,
+            });
+            setActiveTabState('appointment');
+          } else {
+            let pendingOrder: Record<string, any> = {};
+            try {
+              const rawOrder = sessionStorage.getItem('ankita_pending_stripe_order_v1');
+              if (rawOrder) pendingOrder = JSON.parse(rawOrder);
+              sessionStorage.removeItem('ankita_pending_stripe_order_v1');
+            } catch {
+              // Ignore storage read errors
+            }
+
+            const resolvedOrder: OrderRecord = {
+              id: String(data.orderId || `ord_${sessionIdParam.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(-12)}`),
+              orderNumber: String(data.orderNumber || pendingOrder.orderNumber || `ORD-${Date.now().toString().slice(-6)}`),
+              items: Array.isArray(data.items) && data.items.length > 0
+                ? data.items
+                : Array.isArray(pendingOrder.items)
+                ? pendingOrder.items
+                : [],
+              subtotal: Number(data.subtotal ?? pendingOrder.subtotal ?? data.total ?? 0),
+              shipping: Number(data.shipping ?? pendingOrder.shipping ?? 0),
+              total: Number(data.total ?? pendingOrder.total ?? 0),
+              currency: 'USD',
+              customerName: String(data.customerName || pendingOrder.customerName || user?.name || 'Seeker'),
+              customerEmail: String(data.customerEmail || pendingOrder.customerEmail || user?.email || ''),
+              shippingAddress: data.shippingAddress ||
+                pendingOrder.shippingAddress || {
+                  street: 'Verified at Checkout',
+                  city: 'International',
+                  state: '',
+                  postalCode: '00000',
+                  country: 'US',
+                },
+              giftNote: data.giftNote || pendingOrder.giftNote,
+              status: 'confirmed',
+              paymentStatus: 'paid',
+              paymentMethod: String(data.paymentMethod || 'Stripe Checkout'),
+              paymentReference: String(data.paymentReference || sessionIdParam),
+              gatewayMode: 'stripe',
+              paidAt: String(data.paidAt || new Date().toISOString()),
+              createdAt: String(data.paidAt || new Date().toISOString()),
+            };
+
+            if (resolvedOrder.items.length > 0) {
+              handleOrderCompleted(resolvedOrder);
+            }
+            setCartItems([]);
+            setPaymentReturnNotice({
+              type: 'success',
+              title: `Order ${resolvedOrder.orderNumber} Verified`,
+              message: `Paid $${resolvedOrder.total}.00 USD via ${resolvedOrder.paymentMethod}. Ref: ${resolvedOrder.paymentReference}.`,
+            });
+            handleOpenOrdersHistory();
+          }
+          cleanUrl();
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          setPaymentReturnNotice({
+            type: 'error',
+            title: 'Payment Verification Issue',
+            message: err instanceof Error ? err.message : 'Unable to verify payment status.',
+          });
+          cleanUrl();
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [authReady, handleBookAppointment, handleOrderCompleted, handleOpenOrdersHistory, user?.email, user?.name]);
 
   const handleSaveJournalEntry = useCallback(
     (entry: JournalEntry) => {
@@ -805,6 +1118,33 @@ export default function App() {
             }}
           />
 
+          {paymentReturnNotice && (
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+              <div
+                role="status"
+                className={`p-4 rounded-2xl border flex items-start justify-between gap-4 text-xs font-mono ${
+                  paymentReturnNotice.type === 'success'
+                    ? 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-600/35 text-emerald-900 dark:text-emerald-200'
+                    : paymentReturnNotice.type === 'cancelled'
+                    ? 'bg-amber-50 dark:bg-amber-950/70 border-amber-700/30 text-amber-900 dark:text-amber-200'
+                    : 'bg-rose-50 dark:bg-rose-950/80 border-rose-500/35 text-rose-900 dark:text-rose-200'
+                }`}
+              >
+                <div className="space-y-0.5">
+                  <strong className="block uppercase tracking-wider">{paymentReturnNotice.title}</strong>
+                  <span className="font-light">{paymentReturnNotice.message}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPaymentReturnNotice(null)}
+                  className="px-3 py-1 rounded-lg border border-current/25 text-[11px] shrink-0"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+
           <main>
             {activeTab === 'overview' && (
               <>
@@ -814,9 +1154,11 @@ export default function App() {
                   card={dailyCard}
                   cardBackImage={activeCardBackImage}
                   selectedThemeId={selectedThemeId}
+                  uiTheme={uiTheme}
                   staffRole={staffRole}
                   verifiedUserId={user?.isLoggedIn && user?.emailVerified ? user.id : undefined}
                   privilegedLore={dailyCard ? cardLoreMap[dailyCard.id] : undefined}
+                  onLogMood={handleLogDailyMood}
                   onNavigateTab={handleSetActiveTab}
                   onOpenDailyArchive={handleOpenDailyArchive}
                 />
@@ -900,6 +1242,8 @@ export default function App() {
                 dailyDraw={dailyDraw}
                 dailyCard={dailyCard}
                 journalEntries={journalEntries}
+                orders={orders}
+                appointments={appointments}
                 onSaveJournalEntry={handleSaveJournalEntry}
                 onDeleteJournalEntry={handleDeleteJournalEntry}
                 selectedThemeId={selectedThemeId}
@@ -909,6 +1253,7 @@ export default function App() {
                 onDeleteReading={handleDeleteReading}
                 onUpdateReadingTags={handleUpdateReadingTags}
                 onClearHistory={handleClearHistory}
+                onUpdateDailyMood={handleLogDailyMood}
                 onNavigateTab={handleSetActiveTab}
                 onOpenAuth={() => {
                   setAuthReason(null);
@@ -955,6 +1300,8 @@ export default function App() {
           onUpdateQuantity={handleUpdateQuantity}
           onRemoveItem={handleRemoveItem}
           onClearCart={handleClearCart}
+          onOrderCompleted={handleOrderCompleted}
+          onViewOrders={handleOpenOrdersHistory}
         />
 
         <SharedReadingModal
