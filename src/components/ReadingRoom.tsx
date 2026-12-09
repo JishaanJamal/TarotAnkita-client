@@ -14,6 +14,8 @@ import {
   ShieldCheck,
   Eye,
   RotateCw,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { SPREADS, TAROT_CARDS } from '../data/tarotCards';
 import {
@@ -28,7 +30,7 @@ import {
   ReadingPattern,
 } from '../types';
 import { TarotCardFlip } from './TarotCardFlip';
-import { ShareModal } from './ShareModal';
+import { ReadingSocialShareModal } from './ReadingSocialShareModal';
 import { ReadingEntranceAnimation } from './ReadingEntranceAnimation';
 import { ReadingListenButton } from './ReadingListenButton';
 import { ReadingTagsEditor } from './ReadingTagsEditor';
@@ -36,6 +38,12 @@ import { MoonPhaseDisplay } from './MoonPhaseDisplay';
 import { AmbientSoundscapeBar } from './AmbientSoundscapeBar';
 import { buildReadingPermalink } from '../utils/readingPermalink';
 import { publishSharedReading } from '../utils/firestoreService';
+import {
+  loadSfxPreference,
+  subscribeSfxPreference,
+  tarotSfxEngine,
+  updateSfxPreference,
+} from '../utils/tarotSfxEngine';
 import { motion, useReducedMotion } from 'motion/react';
 
 interface ReadingRoomProps {
@@ -70,16 +78,25 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
   const [drawnCards, setDrawnCards] = useState<DrawnCard[]>([]);
   const [revealedIndices, setRevealedIndices] = useState<number[]>([]);
   const [currentReadingId, setCurrentReadingId] = useState<string | null>(null);
+  const [currentReadingTimestamp, setCurrentReadingTimestamp] = useState<string | null>(null);
   const [isShuffling, setIsShuffling] = useState<boolean>(false);
   const [isLoadingReading, setIsLoadingReading] = useState<boolean>(false);
   const [readingResponse, setReadingResponse] = useState<ReadingResponse | null>(null);
   const [copiedNotice, setCopiedNotice] = useState<boolean>(false);
   const [isShareOpen, setIsShareOpen] = useState<boolean>(false);
+  const [publishedShareUrl, setPublishedShareUrl] = useState<string>('');
+  const [isPublishingShareUrl, setIsPublishingShareUrl] = useState<boolean>(false);
+  const [shareUrlSourceLabel, setShareUrlSourceLabel] = useState<string>(
+    'Publicly viewable link · Ready to share'
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [inspectedCard, setInspectedCard] = useState<DrawnCard | null>(null);
   const [isInspectedFlipped, setIsInspectedFlipped] = useState<boolean>(false);
   const [resultAnimationKey, setResultAnimationKey] = useState<number>(0);
   const [isNarrationPlaying, setIsNarrationPlaying] = useState<boolean>(false);
+  const [cardSfxEnabled, setCardSfxEnabled] = useState<boolean>(
+    () => loadSfxPreference().sfxEnabled
+  );
 
   const shuffleTimerRef = useRef<number | null>(null);
   const readingResultRef = useRef<HTMLDivElement | null>(null);
@@ -90,35 +107,52 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
   const allCardsRevealed =
     drawnCards.length > 0 && revealedIndices.length === drawnCards.length;
 
-  const currentReadingEntry: ReadingHistoryEntry | null =
-    currentReadingId && drawnCards.length > 0
-      ? {
-          id: currentReadingId,
-          timestamp: new Date().toISOString(),
-          spreadType: selectedSpread.id,
-          spreadName: selectedSpread.name,
-          mood: selectedMood || undefined,
-          question: question.trim() || undefined,
-          tags: selectedTags.length > 0 ? selectedTags : undefined,
-          drawnCards: drawnCards.map((d) => ({
-            cardId: d.card.id,
-            cardName: d.card.name,
-            isReversed: d.isReversed,
-            positionTitle: d.positionTitle,
-            image: d.card.image,
-            arcana: d.card.arcana,
-            suit: d.card.suit,
-            element: d.card.element,
-          })),
-          readingResponse: readingResponse || undefined,
-        }
-      : null;
-  const currentShareUrl = currentReadingEntry
-    ? buildReadingPermalink(currentReadingEntry, verifiedUserId)
-    : undefined;
+  const currentReadingEntry: ReadingHistoryEntry | null = useMemo(() => {
+    if (!currentReadingId || drawnCards.length === 0) return null;
+    return {
+      id: currentReadingId,
+      timestamp: currentReadingTimestamp || new Date().toISOString(),
+      spreadType: selectedSpread.id,
+      spreadName: selectedSpread.name,
+      mood: selectedMood || undefined,
+      question: question.trim() || undefined,
+      tags: selectedTags.length > 0 ? selectedTags : undefined,
+      drawnCards: drawnCards.map((d) => ({
+        cardId: d.card.id,
+        cardName: d.card.name,
+        isReversed: d.isReversed,
+        positionTitle: d.positionTitle,
+        image: d.card.image,
+        arcana: d.card.arcana,
+        suit: d.card.suit,
+        element: d.card.element,
+      })),
+      readingResponse: readingResponse || undefined,
+    };
+  }, [
+    currentReadingId,
+    currentReadingTimestamp,
+    drawnCards,
+    selectedSpread.id,
+    selectedSpread.name,
+    selectedMood,
+    question,
+    selectedTags,
+    readingResponse,
+  ]);
+
+  const fallbackShareUrl = useMemo(
+    () => (currentReadingEntry ? buildReadingPermalink(currentReadingEntry, verifiedUserId) : ''),
+    [currentReadingEntry, verifiedUserId]
+  );
 
   useEffect(() => {
+    const unsubscribe = subscribeSfxPreference((pref) => {
+      setCardSfxEnabled(pref.sfxEnabled);
+    });
     return () => {
+      unsubscribe();
+      tarotSfxEngine.clearScheduledCues();
       if (shuffleTimerRef.current !== null) {
         window.clearTimeout(shuffleTimerRef.current);
       }
@@ -145,20 +179,34 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
     return () => window.cancelAnimationFrame(frameId);
   }, [resultAnimationKey, readingResponse, shouldReduceMotion]);
 
+  const handleToggleQuickSfx = () => {
+    const nextEnabled = !cardSfxEnabled;
+    updateSfxPreference({ sfxEnabled: nextEnabled });
+    if (nextEnabled) {
+      tarotSfxEngine.playPreviewCue();
+    } else {
+      tarotSfxEngine.clearScheduledCues();
+    }
+  };
+
   // Fisher-Yates unbiased shuffle and face-down spread deal
   const handleStartDraw = () => {
     if (shuffleTimerRef.current !== null) {
       window.clearTimeout(shuffleTimerRef.current);
     }
 
+    tarotSfxEngine.playShuffleAndDealCue(selectedSpread.cardCount, 950);
+
     setIsShuffling(true);
     setReadingResponse(null);
     setCurrentReadingId(null);
+    setCurrentReadingTimestamp(null);
     setSelectedTags([]);
     setDrawnCards([]);
     setRevealedIndices([]);
     setErrorMessage(null);
     setInspectedCard(null);
+    setPublishedShareUrl('');
 
     shuffleTimerRef.current = window.setTimeout(() => {
       const shuffled = [...TAROT_CARDS];
@@ -182,16 +230,18 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
         });
       }
 
+      const createdIso = new Date().toISOString();
       setDrawnCards(drawn);
       setRevealedIndices([]);
       setIsShuffling(false);
 
       const newReadingId = `rd_${Date.now()}`;
       setCurrentReadingId(newReadingId);
+      setCurrentReadingTimestamp(createdIso);
       if (onSaveReading) {
         onSaveReading({
           id: newReadingId,
-          timestamp: new Date().toISOString(),
+          timestamp: createdIso,
           spreadType: selectedSpread.id,
           spreadName: selectedSpread.name,
           mood: selectedMood || undefined,
@@ -212,10 +262,24 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
   };
 
   const handleRevealCard = (index: number) => {
+    if (revealedIndices.includes(index)) return;
+    tarotSfxEngine.playCardFlipCue('reveal');
     setRevealedIndices((prev) => (prev.includes(index) ? prev : [...prev, index]));
   };
 
+  const handleToggleCardFace = (index: number) => {
+    const currentlyRevealed = revealedIndices.includes(index);
+    tarotSfxEngine.playCardFlipCue(currentlyRevealed ? 'hide' : 'reveal');
+    setRevealedIndices((prev) =>
+      prev.includes(index) ? prev.filter((i) => i !== index) : [...prev, index]
+    );
+  };
+
   const handleRevealAllCards = () => {
+    const unrevealedCount = Math.max(0, drawnCards.length - revealedIndices.length);
+    if (unrevealedCount > 0) {
+      tarotSfxEngine.playRevealAllCascadeCue(unrevealedCount);
+    }
     setRevealedIndices(drawnCards.map((_, i) => i));
   };
 
@@ -269,6 +333,7 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
 
       setReadingResponse(validResponse);
       setResultAnimationKey((prev) => prev + 1);
+      tarotSfxEngine.playReadingCompleteChime();
       if (currentReadingId && onUpdateReading) {
         onUpdateReading(currentReadingId, validResponse, selectedMood || undefined);
       }
@@ -303,6 +368,35 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
     navigator.clipboard?.writeText(buildShareableReadingText()).catch(() => {});
     setCopiedNotice(true);
     setTimeout(() => setCopiedNotice(false), 2500);
+  };
+
+  const handleOpenShare = async () => {
+    if (!currentReadingEntry) return;
+    setIsShareOpen(true);
+
+    if (!verifiedUserId) {
+      const snapshotLink = buildReadingPermalink(currentReadingEntry, undefined);
+      setPublishedShareUrl(snapshotLink);
+      setShareUrlSourceLabel('Self-contained Public Link · Anyone with link can view');
+      return;
+    }
+
+    const permalink = buildReadingPermalink(currentReadingEntry, verifiedUserId);
+    setPublishedShareUrl(permalink);
+    setIsPublishingShareUrl(true);
+    setShareUrlSourceLabel('Publishing cloud permalink...');
+
+    try {
+      await publishSharedReading(verifiedUserId, currentReadingEntry);
+      setPublishedShareUrl(permalink);
+      setShareUrlSourceLabel('Public Cloud Permalink · Anyone with link can view');
+    } catch {
+      const snapshotFallback = buildReadingPermalink(currentReadingEntry, undefined);
+      setPublishedShareUrl(snapshotFallback);
+      setShareUrlSourceLabel('Self-contained Public Link · Anyone with link can view');
+    } finally {
+      setIsPublishingShareUrl(false);
+    }
   };
 
   // Compute live spread pattern diagnostic strictly for Owner & Admin
@@ -459,12 +553,12 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
           />
         </div>
 
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
+        <div className="flex flex-col sm:flex-row flex-wrap items-center justify-center gap-3 pt-2">
           <button
             type="button"
             onClick={() => setAllowReversals((prev) => !prev)}
             aria-pressed={allowReversals}
-            className={`px-4 py-2.5 rounded-full border text-xs font-mono flex items-center gap-2 transition-colors ${
+            className={`px-4 py-2.5 rounded-full border text-xs font-mono flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
               allowReversals
                 ? 'bg-[#f4efe4] dark:bg-stone-950 border-amber-700/40 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
                 : 'bg-white dark:bg-stone-900 border-stone-300 dark:border-stone-700 text-stone-600 dark:text-stone-400'
@@ -476,9 +570,28 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
 
           <button
             type="button"
+            onClick={handleToggleQuickSfx}
+            aria-pressed={cardSfxEnabled}
+            title="Toggle tarot shuffle, card deal, and flip audio cues"
+            className={`px-4 py-2.5 rounded-full border text-xs font-mono flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
+              cardSfxEnabled
+                ? 'bg-[#f4efe4] dark:bg-stone-950 border-amber-700/40 dark:border-amber-500/40 text-amber-900 dark:text-amber-200'
+                : 'bg-white dark:bg-stone-900 border-stone-300 dark:border-stone-700 text-stone-600 dark:text-stone-400'
+            }`}
+          >
+            {cardSfxEnabled ? (
+              <Volume2 className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
+            ) : (
+              <VolumeX className="w-3.5 h-3.5 text-stone-500" />
+            )}
+            <span>Shuffle & Card SFX: {cardSfxEnabled ? 'On' : 'Off'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleStartDraw}
             disabled={isShuffling}
-            className="px-8 py-4 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-xs tracking-widest uppercase shadow-xl shadow-amber-500/20 hover:brightness-110 active:scale-95 transition-all flex items-center space-x-2 disabled:opacity-50"
+            className="px-8 py-4 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 font-medium text-xs tracking-widest uppercase shadow-xl shadow-amber-500/20 hover:brightness-110 active:scale-95 transition-all flex items-center space-x-2 whitespace-nowrap shrink-0 disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${isShuffling ? 'animate-spin' : ''}`} />
             <span>{isShuffling ? 'Shuffling 78 Cards...' : 'Shuffle & Deal Spread'}</span>
@@ -536,13 +649,7 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
 
                     <button
                       type="button"
-                      onClick={() =>
-                        setRevealedIndices((prev) =>
-                          prev.includes(index)
-                            ? prev.filter((i) => i !== index)
-                            : [...prev, index]
-                        )
-                      }
+                      onClick={() => handleToggleCardFace(index)}
                       aria-label={
                         isRevealed
                           ? `Flip ${drawn.card.name} face down`
@@ -754,16 +861,11 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  if (verifiedUserId && currentReadingEntry) {
-                    void publishSharedReading(verifiedUserId, currentReadingEntry).catch(() => {});
-                  }
-                  setIsShareOpen(true);
-                }}
+                onClick={() => void handleOpenShare()}
                 className="px-4 py-2 rounded-full bg-gradient-to-r from-amber-500 via-amber-400 to-amber-500 text-stone-950 text-xs font-mono font-semibold hover:brightness-110 flex items-center space-x-1.5 whitespace-nowrap shrink-0"
               >
                 <Share2 className="w-3.5 h-3.5" />
-                <span>Share Insight</span>
+                <span>Share</span>
               </button>
             </div>
           </motion.div>
@@ -818,12 +920,13 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
         </ReadingEntranceAnimation>
       )}
 
-      <ShareModal
+      <ReadingSocialShareModal
         isOpen={isShareOpen}
         onClose={() => setIsShareOpen(false)}
-        title={`Tarot Reading · ${selectedSpread.name}`}
-        shareText={buildShareableReadingText()}
-        shareUrl={currentShareUrl}
+        readingEntry={currentReadingEntry}
+        shareUrl={publishedShareUrl || fallbackShareUrl}
+        isPublishingUrl={isPublishingShareUrl}
+        urlSourceLabel={shareUrlSourceLabel}
       />
 
       {/* Drawn Card Inspector / Unique Card Back 3D Flip Modal */}
@@ -849,7 +952,10 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
               <div className="sm:col-span-5 flex flex-col items-center space-y-3">
                 <button
                   type="button"
-                  onClick={() => setIsInspectedFlipped((prev) => !prev)}
+                  onClick={() => {
+                    tarotSfxEngine.playCardFlipCue(isInspectedFlipped ? 'reveal' : 'hide');
+                    setIsInspectedFlipped((prev) => !prev);
+                  }}
                   aria-label={isInspectedFlipped ? 'View card front' : 'View unique card back'}
                   className="relative w-48 aspect-[3/5] rounded-2xl border-2 border-amber-600/80 dark:border-amber-400/80 shadow-2xl bg-stone-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
                 >
@@ -864,7 +970,10 @@ export const ReadingRoom: React.FC<ReadingRoomProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => setIsInspectedFlipped((prev) => !prev)}
+                  onClick={() => {
+                    tarotSfxEngine.playCardFlipCue(isInspectedFlipped ? 'reveal' : 'hide');
+                    setIsInspectedFlipped((prev) => !prev);
+                  }}
                   className="px-3.5 py-1.5 rounded-full bg-white dark:bg-stone-950 border border-amber-800/20 dark:border-amber-500/35 text-[11px] font-mono text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-stone-800 flex items-center gap-1.5"
                 >
                   <RefreshCw className="w-3 h-3 text-amber-700 dark:text-amber-400" />

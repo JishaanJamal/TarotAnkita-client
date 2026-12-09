@@ -1253,6 +1253,198 @@ Provide a grounded, insightful comparison structured into JSON matching the sche
     }
   });
 
+  // API Route for Gemini-Powered Social Media Share Card Generator (Completed Readings)
+  app.post('/api/social-share-card', async (req: Request, res: Response) => {
+    try {
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured in AI Studio Settings > Secrets.',
+        });
+        return;
+      }
+
+      const {
+        spreadName,
+        mood,
+        question,
+        drawnCards,
+        readingText,
+        keyThemes,
+        ankitaBlessing,
+        tone,
+      } = req.body ?? {};
+
+      if (typeof spreadName !== 'string' || !spreadName.trim()) {
+        res.status(400).json({ error: 'spreadName is required to generate a social share card.' });
+        return;
+      }
+
+      if (!Array.isArray(drawnCards) || drawnCards.length === 0 || drawnCards.length > 10) {
+        res.status(400).json({ error: 'drawnCards must contain 1 to 10 cards.' });
+        return;
+      }
+
+      const safeSpreadName = spreadName.trim().slice(0, 120);
+      const safeMood = typeof mood === 'string' && mood.trim() ? mood.trim().slice(0, 60) : '';
+      const safeQuestion =
+        typeof question === 'string' && question.trim() ? question.trim().slice(0, 400) : '';
+      const safeReadingText =
+        typeof readingText === 'string' && readingText.trim()
+          ? readingText.trim().slice(0, 3500)
+          : '';
+
+      if (!safeReadingText) {
+        res.status(400).json({ error: 'Completed readingText is required to generate a share card.' });
+        return;
+      }
+
+      const safeThemes = Array.isArray(keyThemes)
+        ? keyThemes
+            .filter((t: unknown): t is string => typeof t === 'string' && Boolean(t.trim()))
+            .slice(0, 6)
+            .map((t: string) => t.trim().slice(0, 60))
+        : [];
+      const safeBlessing =
+        typeof ankitaBlessing === 'string' && ankitaBlessing.trim()
+          ? ankitaBlessing.trim().slice(0, 400)
+          : '';
+      const safeTone =
+        tone === 'reflective' || tone === 'bold' ? tone : 'poetic';
+
+      const cardsSummary = drawnCards
+        .slice(0, 10)
+        .map((c: any) => {
+          const name = typeof c?.cardName === 'string' ? c.cardName.trim().slice(0, 100) : 'Tarot Card';
+          const pos = typeof c?.positionTitle === 'string' ? c.positionTitle.trim().slice(0, 80) : 'Card';
+          const orient = c?.isReversed ? 'Reversed' : 'Upright';
+          return `${pos}: ${name} (${orient})`;
+        })
+        .join(' | ');
+
+      const toneDirection =
+        safeTone === 'reflective'
+          ? 'Warm, intimate, grounded first-person journaling voice suitable for mindful readers.'
+          : safeTone === 'bold'
+          ? 'Crisp, magnetic, scroll-stopping clarity with vivid archetypal imagery.'
+          : 'Luminous, poetic, editorial luxury mysticism aligned with Ankita Swami Tarot.';
+
+      const prompt = `Distill this completed tarot reading into a ready-to-post social media graphic card and accompanying post caption.
+
+Spread: ${safeSpreadName}
+${safeMood ? `Seeker Mood: ${safeMood}\n` : ''}${safeQuestion ? `Intention: "${safeQuestion}"\n` : ''}Drawn Cards: ${cardsSummary}
+${safeThemes.length > 0 ? `Key Themes: ${safeThemes.join(', ')}\n` : ''}Reading Synthesis: ${safeReadingText}
+${safeBlessing ? `Blessing: "${safeBlessing}"\n` : ''}
+Voice / Tone Direction: ${toneDirection}
+
+Return structured JSON matching the schema:
+- "headline": A 3 to 7 word evocative card title (no surrounding quotes, title case, vivid and calm).
+- "pullQuote": One concise, memorable distilled insight sentence (12 to 24 words, no surrounding quotes) that summarizes the spread's core message for display inside the shareable image.
+- "whisperLine": A brief closing intention or affirmation (6 to 14 words) anchored in the cards drawn.
+- "caption": A polished 2 to 3 sentence social media post caption naming the key cards drawn and inviting friends to explore the full spread link. Do NOT include placeholder URLs or hashtags inside the caption text.
+- "hashtags": An array of 4 to 5 concise PascalCase hashtags starting with "#", always including "#AnkitaSwamiTarot" plus card/theme tags.
+- "suggestedTheme": Choose the palette that best fits this reading's energy from: "celestial-gold", "midnight-indigo", "rose-quartz", or "botanical-sage".`;
+
+      const response = await generateContentWithRetry(ai, {
+        model: GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          systemInstruction:
+            'You are the editorial creative director for Ankita Swami Tarot. Craft tasteful, grounded, visually balanced social media share card copy and captions from completed tarot readings without cliches, hype, or fatalism.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: {
+                type: Type.STRING,
+                description: '3 to 7 word evocative title for the graphic share card.',
+              },
+              pullQuote: {
+                type: Type.STRING,
+                description: 'Distilled 12 to 24 word reading insight quote.',
+              },
+              whisperLine: {
+                type: Type.STRING,
+                description: '6 to 14 word closing intention line.',
+              },
+              caption: {
+                type: Type.STRING,
+                description: 'Polished 2 to 3 sentence social post caption without hashtags or URLs.',
+              },
+              hashtags: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+                description: '4 to 5 relevant hashtags beginning with #.',
+              },
+              suggestedTheme: {
+                type: Type.STRING,
+                enum: ['celestial-gold', 'midnight-indigo', 'rose-quartz', 'botanical-sage'],
+                description: 'Mood-matched backdrop palette for the graphic card.',
+              },
+            },
+            required: ['headline', 'pullQuote', 'whisperLine', 'caption', 'hashtags', 'suggestedTheme'],
+          },
+        },
+      });
+
+      const parsed = extractSafeJson(response.text || '{}');
+      const cleanStr = (val: unknown, fallback = '') =>
+        typeof val === 'string' ? val.replace(/^["“]+|["”]+$/g, '').trim() : fallback;
+
+      const headline = cleanStr(parsed.headline);
+      const pullQuote = cleanStr(parsed.pullQuote);
+      const whisperLine = cleanStr(parsed.whisperLine);
+      const caption = typeof parsed.caption === 'string' ? parsed.caption.trim() : '';
+
+      if (!headline || !pullQuote || !caption) {
+        res.status(502).json({ error: 'Received an incomplete social card response from Gemini.' });
+        return;
+      }
+
+      const rawHashtags = Array.isArray(parsed.hashtags) ? parsed.hashtags : [];
+      const hashtags = rawHashtags
+        .filter((h: unknown): h is string => typeof h === 'string' && Boolean(h.trim()))
+        .map((h: string) => {
+          const compact = h.trim().replace(/\s+/g, '');
+          return compact.startsWith('#') ? compact : `#${compact}`;
+        })
+        .slice(0, 6);
+
+      if (!hashtags.some((h) => h.toLowerCase() === '#ankitaswamitarot')) {
+        hashtags.unshift('#AnkitaSwamiTarot');
+      }
+
+      const allowedThemes = new Set([
+        'celestial-gold',
+        'midnight-indigo',
+        'rose-quartz',
+        'botanical-sage',
+      ]);
+      const suggestedTheme =
+        typeof parsed.suggestedTheme === 'string' && allowedThemes.has(parsed.suggestedTheme)
+          ? parsed.suggestedTheme
+          : 'celestial-gold';
+
+      res.json({
+        headline: headline.slice(0, 90),
+        pullQuote: pullQuote.slice(0, 220),
+        whisperLine: whisperLine.slice(0, 140),
+        caption: caption.slice(0, 800),
+        hashtags: hashtags.slice(0, 6),
+        suggestedTheme,
+        generatedAt: new Date().toISOString(),
+      });
+    } catch (err: any) {
+      console.error('Error in /api/social-share-card:', err);
+      const formatted = formatGeminiErrorResponse(
+        err,
+        'Unable to generate social media card copy right now.'
+      );
+      res.status(formatted.status).json({ error: formatted.error });
+    }
+  });
+
   const LORE_VISUALS_DIR = path.resolve(process.cwd(), 'server', 'generated-lore-visuals');
 
   const STYLE_DIRECTIONS: Record<string, string> = {

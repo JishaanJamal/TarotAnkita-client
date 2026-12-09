@@ -5,6 +5,12 @@ import { TAROT_CARDS } from '../data/tarotCards';
 import { TarotCard } from '../types';
 import { TarotCardBack } from './TarotCardBack';
 import { TarotCardFlip } from './TarotCardFlip';
+import {
+  loadSfxPreference,
+  subscribeSfxPreference,
+  tarotSfxEngine,
+  updateSfxPreference,
+} from '../utils/tarotSfxEngine';
 
 interface ShuffleSimulatorProps {
   cardBackImage: string;
@@ -26,64 +32,43 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({
 }) => {
   const [shuffleMode, setShuffleMode] = useState<'ankita' | 'standard'>('ankita');
   const [shuffleAction, setShuffleAction] = useState<'idle' | 'riffle' | 'overhand' | 'fan'>('idle');
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(
+    () => loadSfxPreference().sfxEnabled
+  );
   const [shuffleCount, setShuffleCount] = useState<number>(0);
   const [deckOrder, setDeckOrder] = useState<TarotCard[]>(() => fisherYatesShuffleDeck(TAROT_CARDS));
   const [peekCard, setPeekCard] = useState<{ card: TarotCard; isReversed: boolean } | null>(null);
   const [isPeekRevealed, setIsPeekRevealed] = useState<boolean>(false);
 
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const actionTimerRef = useRef<number | null>(null);
-  const soundTimersRef = useRef<number[]>([]);
   const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => {
+    const unsubscribe = subscribeSfxPreference((pref) => {
+      setSoundEnabled(pref.sfxEnabled);
+    });
     return () => {
+      unsubscribe();
       if (actionTimerRef.current !== null) {
         window.clearTimeout(actionTimerRef.current);
       }
-      soundTimersRef.current.forEach((t) => window.clearTimeout(t));
-      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
-        audioCtxRef.current.close().catch(() => {});
-      }
+      tarotSfxEngine.clearScheduledCues();
     };
   }, []);
 
-  const playShuffleSound = () => {
+  const playShuffleSound = (action: 'riffle' | 'overhand' | 'fan' | 'cut') => {
     if (!soundEnabled) return;
-    try {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
+    tarotSfxEngine.playSimulatorShuffleCue(shuffleMode, action);
+  };
 
-      if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-        audioCtxRef.current = new AudioCtx();
-      }
-      const audioCtx = audioCtxRef.current;
-      if (audioCtx.state === 'suspended') {
-        audioCtx.resume().catch(() => {});
-      }
-
-      soundTimersRef.current.forEach((t) => window.clearTimeout(t));
-      soundTimersRef.current = [];
-
-      for (let i = 0; i < 8; i++) {
-        const timerId = window.setTimeout(() => {
-          if (audioCtx.state === 'closed') return;
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
-          osc.type = 'triangle';
-          osc.frequency.setValueAtTime(180 + Math.random() * 200, audioCtx.currentTime);
-          gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
-          gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
-          osc.start();
-          osc.stop(audioCtx.currentTime + 0.08);
-        }, i * 60);
-        soundTimersRef.current.push(timerId);
-      }
-    } catch {
-      // Audio context fallback when unsupported or blocked
+  const handleToggleSimulatorSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    updateSfxPreference({ sfxEnabled: next });
+    if (next) {
+      tarotSfxEngine.playPreviewCue();
+    } else {
+      tarotSfxEngine.clearScheduledCues();
     }
   };
 
@@ -96,7 +81,7 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({
     setDeckOrder((prev) => fisherYatesShuffleDeck(prev));
     setShuffleAction(type);
     setShuffleCount((prev) => prev + 1);
-    playShuffleSound();
+    playShuffleSound(type);
     actionTimerRef.current = window.setTimeout(
       () => setShuffleAction('idle'),
       shouldReduceMotion ? 400 : 1800
@@ -114,7 +99,7 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({
     const isReversed = false;
     setPeekCard({ card: chosen, isReversed });
     setIsPeekRevealed(false);
-    playShuffleSound();
+    playShuffleSound('cut');
     window.setTimeout(() => setIsPeekRevealed(true), 120);
   };
 
@@ -166,7 +151,8 @@ export const ShuffleSimulator: React.FC<ShuffleSimulatorProps> = ({
 
         <button
           type="button"
-          onClick={() => setSoundEnabled(!soundEnabled)}
+          onClick={handleToggleSimulatorSound}
+          aria-pressed={soundEnabled}
           aria-label="Toggle shuffle sound effect"
           className="p-2.5 rounded-full bg-white dark:bg-stone-900 border border-amber-800/20 dark:border-amber-500/20 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-stone-800 transition-colors shadow-sm dark:shadow-none"
           title="Toggle Shuffle Sound Effect"

@@ -38,6 +38,7 @@ export interface AmbientAudioPreference {
   presetId: AmbientPresetId;
   volume: number; // 0..1
   duckDuringNarration: boolean;
+  ambientEffectsEnabled: boolean;
 }
 
 const STORAGE_KEY = 'ankita_reading_room_ambient_v1';
@@ -46,6 +47,7 @@ const DEFAULT_PREFERENCE: AmbientAudioPreference = {
   presetId: 'forest',
   volume: 0.45,
   duckDuringNarration: true,
+  ambientEffectsEnabled: true,
 };
 
 export const isAmbientPresetId = (value: unknown): value is AmbientPresetId =>
@@ -67,6 +69,10 @@ export const loadAmbientPreference = (): AmbientAudioPreference => {
         typeof parsed.duckDuringNarration === 'boolean'
           ? parsed.duckDuringNarration
           : DEFAULT_PREFERENCE.duckDuringNarration,
+      ambientEffectsEnabled:
+        typeof parsed.ambientEffectsEnabled === 'boolean'
+          ? parsed.ambientEffectsEnabled
+          : DEFAULT_PREFERENCE.ambientEffectsEnabled,
     };
   } catch {
     return DEFAULT_PREFERENCE;
@@ -213,11 +219,13 @@ export class AmbientAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private duckGain: GainNode | null = null;
+  private effectsGain: GainNode | null = null;
   private activeLayer: ActiveLayerHandle | null = null;
   private activePreset: AmbientPresetId | null = null;
   private targetVolume = 0.45;
   private isPlaying = false;
   private isDucked = false;
+  private effectsEnabled = true;
   private stopTimer: number | null = null;
 
   private ensureContext(): AudioContext | null {
@@ -230,10 +238,14 @@ export class AmbientAudioEngine {
       this.duckGain = this.ctx.createGain();
       this.duckGain.gain.value = this.isDucked ? 0.25 : 1.0;
 
+      this.effectsGain = this.ctx.createGain();
+      this.effectsGain.gain.value = this.effectsEnabled ? 1.0 : 0.0001;
+
       this.masterGain = this.ctx.createGain();
       this.masterGain.gain.value = 0.0001;
 
       this.duckGain.connect(this.masterGain);
+      this.effectsGain.connect(this.duckGain);
       this.masterGain.connect(this.ctx.destination);
     }
     return this.ctx;
@@ -246,7 +258,7 @@ export class AmbientAudioEngine {
     }
 
     const ctx = this.ensureContext();
-    if (!ctx || !this.masterGain || !this.duckGain) return false;
+    if (!ctx || !this.masterGain || !this.duckGain || !this.effectsGain) return false;
 
     if (ctx.state === 'suspended') {
       try {
@@ -274,19 +286,23 @@ export class AmbientAudioEngine {
     layerGain.gain.setValueAtTime(0.0001, ctx.currentTime);
     layerGain.connect(this.duckGain);
 
+    const layerEffectsGain = ctx.createGain();
+    layerEffectsGain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    layerEffectsGain.connect(this.effectsGain);
+
     let builderCleanup: () => void;
     switch (presetId) {
       case 'forest':
-        builderCleanup = this.buildForestLayer(ctx, layerGain);
+        builderCleanup = this.buildForestLayer(ctx, layerGain, layerEffectsGain);
         break;
       case 'rain':
-        builderCleanup = this.buildRainLayer(ctx, layerGain);
+        builderCleanup = this.buildRainLayer(ctx, layerGain, layerEffectsGain);
         break;
       case 'bowl':
-        builderCleanup = this.buildBowlLayer(ctx, layerGain);
+        builderCleanup = this.buildBowlLayer(ctx, layerGain, layerEffectsGain);
         break;
       case 'sanctuary':
-        builderCleanup = this.buildSanctuaryLayer(ctx, layerGain);
+        builderCleanup = this.buildSanctuaryLayer(ctx, layerGain, layerEffectsGain);
         break;
     }
 
@@ -294,6 +310,10 @@ export class AmbientAudioEngine {
     layerGain.gain.cancelScheduledValues(now);
     layerGain.gain.setValueAtTime(0.0001, now);
     layerGain.gain.linearRampToValueAtTime(1.0, now + 1.1);
+
+    layerEffectsGain.gain.cancelScheduledValues(now);
+    layerEffectsGain.gain.setValueAtTime(0.0001, now);
+    layerEffectsGain.gain.linearRampToValueAtTime(1.0, now + 1.1);
 
     this.masterGain.gain.cancelScheduledValues(now);
     this.masterGain.gain.setValueAtTime(
@@ -314,10 +334,19 @@ export class AmbientAudioEngine {
           layerGain.gain.cancelScheduledValues(stopNow);
           layerGain.gain.setValueAtTime(Math.max(0.0001, layerGain.gain.value), stopNow);
           layerGain.gain.linearRampToValueAtTime(0.0001, stopNow + 0.35);
+
+          layerEffectsGain.gain.cancelScheduledValues(stopNow);
+          layerEffectsGain.gain.setValueAtTime(
+            Math.max(0.0001, layerEffectsGain.gain.value),
+            stopNow
+          );
+          layerEffectsGain.gain.linearRampToValueAtTime(0.0001, stopNow + 0.35);
+
           window.setTimeout(() => {
             builderCleanup();
             try {
               layerGain.disconnect();
+              layerEffectsGain.disconnect();
             } catch {
               // Ignore
             }
@@ -377,6 +406,15 @@ export class AmbientAudioEngine {
     this.duckGain.gain.linearRampToValueAtTime(ducked ? 0.25 : 1.0, now + 0.45);
   }
 
+  public setAmbientEffectsEnabled(enabled: boolean): void {
+    this.effectsEnabled = enabled;
+    if (!this.ctx || !this.effectsGain) return;
+    const now = this.ctx.currentTime;
+    this.effectsGain.gain.cancelScheduledValues(now);
+    this.effectsGain.gain.setValueAtTime(Math.max(0.0001, this.effectsGain.gain.value), now);
+    this.effectsGain.gain.linearRampToValueAtTime(enabled ? 1.0 : 0.0001, now + 0.35);
+  }
+
   public dispose(): void {
     if (this.stopTimer !== null) {
       window.clearTimeout(this.stopTimer);
@@ -393,6 +431,7 @@ export class AmbientAudioEngine {
       this.ctx = null;
       this.masterGain = null;
       this.duckGain = null;
+      this.effectsGain = null;
       window.setTimeout(() => {
         ctxToClose.close().catch(() => {});
       }, 450);
@@ -400,10 +439,14 @@ export class AmbientAudioEngine {
   }
 
   // 1. Forest: Canopy wind rustle + warm foliage body + subtle distant birdsong
-  private buildForestLayer(ctx: AudioContext, output: GainNode): () => void {
+  private buildForestLayer(
+    ctx: AudioContext,
+    output: GainNode,
+    effectsOutput: GainNode
+  ): () => void {
     const pinkBuffer = createNoiseBuffer(ctx, 6, 'pink');
     const brownBuffer = createNoiseBuffer(ctx, 6, 'brown');
-    const space = createWarmSpaceBus(ctx, output, 0.36, 0.32);
+    const space = createWarmSpaceBus(ctx, effectsOutput, 0.36, 0.32);
 
     // Layer A: Deep canopy breeze (brown noise lowpass)
     const breezeSrc = ctx.createBufferSource();
@@ -523,10 +566,14 @@ export class AmbientAudioEngine {
   }
 
   // 2. Rain: Warm steady rainfall + gentle droplet plinks
-  private buildRainLayer(ctx: AudioContext, output: GainNode): () => void {
+  private buildRainLayer(
+    ctx: AudioContext,
+    output: GainNode,
+    effectsOutput: GainNode
+  ): () => void {
     const pinkBuffer = createNoiseBuffer(ctx, 6, 'pink');
     const brownBuffer = createNoiseBuffer(ctx, 6, 'brown');
-    const space = createWarmSpaceBus(ctx, output, 0.24, 0.25);
+    const space = createWarmSpaceBus(ctx, effectsOutput, 0.24, 0.25);
 
     // Warm rain body (lowpass)
     const bodySrc = ctx.createBufferSource();
@@ -627,8 +674,12 @@ export class AmbientAudioEngine {
   }
 
   // 3. Meditation Bowl: 432 Hz resonant Tibetan bowl strikes + warm harmonic breath pad
-  private buildBowlLayer(ctx: AudioContext, output: GainNode): () => void {
-    const space = createWarmSpaceBus(ctx, output, 0.42, 0.42);
+  private buildBowlLayer(
+    ctx: AudioContext,
+    output: GainNode,
+    effectsOutput: GainNode
+  ): () => void {
+    const space = createWarmSpaceBus(ctx, effectsOutput, 0.42, 0.42);
 
     // Subtle grounding breath pad (108 Hz + 162 Hz gentle fifth)
     const padOsc1 = ctx.createOscillator();
@@ -683,7 +734,7 @@ export class AmbientAudioEngine {
         gain.gain.exponentialRampToValueAtTime(0.0001, t0 + p.decay);
 
         osc.connect(gain);
-        gain.connect(output);
+        gain.connect(effectsOutput);
         gain.connect(space.input);
 
         osc.start(t0);
@@ -724,9 +775,13 @@ export class AmbientAudioEngine {
   }
 
   // 4. Night Sanctuary: Deep nocturnal air + warm modal chord pad + sparse chimes
-  private buildSanctuaryLayer(ctx: AudioContext, output: GainNode): () => void {
+  private buildSanctuaryLayer(
+    ctx: AudioContext,
+    output: GainNode,
+    effectsOutput: GainNode
+  ): () => void {
     const brownBuffer = createNoiseBuffer(ctx, 6, 'brown');
-    const space = createWarmSpaceBus(ctx, output, 0.45, 0.44);
+    const space = createWarmSpaceBus(ctx, effectsOutput, 0.45, 0.44);
 
     // Soft velvet night air
     const airSrc = ctx.createBufferSource();
